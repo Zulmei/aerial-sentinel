@@ -102,6 +102,85 @@ Download `drone_project.usd` from the JupyterLab file browser (right-click > **D
 2. On the Brev **Compute** page, click **Stop** and confirm the status changes to Stopped. A stopped instance costs about $0.03/hr for the disk.
 3. Only click **Delete** when the project is completely finished. Deleting erases the disk.
 
+## 10. Optional: control the scene from Claude Code (MCP)
+
+Lets Claude Code build and change the live scene through a small wrapper (`isaac_mcp.py`) that sends Python to the Isaac Sim Python server. Everything in this section marked "Mac" runs in the Mac Terminal, not the Brev terminal. Paste commands one at a time.
+
+### One-time setup (Mac)
+
+```
+brew install brevdev/homebrew-brev/brev
+brev login
+brev refresh
+python3 -m venv ~/isaac-mcp-venv
+~/isaac-mcp-venv/bin/pip install "mcp[cli]<2"
+```
+
+- The `<2` matters: `isaac_mcp.py` is written for the mcp v1 library.
+- Keep `isaac_mcp.py` in `~/aerial-sentinel/`, then register it (run from that folder):
+
+```
+claude mcp add --transport stdio isaac-sim -- ~/isaac-mcp-venv/bin/python ~/aerial-sentinel/isaac_mcp.py
+```
+
+### Every session
+
+1. Finish steps 1 to 7 above, so Isaac Sim is running and the scene is open.
+2. In Isaac Sim, choose **Window > Extensions**, search `isaacsim.code_editor.python_server`, and switch it on. It turns off whenever Isaac Sim restarts.
+3. Check it on the Brev terminal (should show a line on `127.0.0.1:8226`):
+
+```
+sudo ss -ltnp | grep 8226
+```
+
+4. Mac: after a stop and start, run `brev refresh` first. Then open the tunnel in its own Terminal window and leave it open:
+
+```
+brev port-forward <INSTANCE_NAME> --port 8226:8226
+```
+
+   Fallback if the CLI tunnel does not reach Isaac Sim: `ssh -i ~/.brev/brev.pem -N -L 8226:127.0.0.1:8226 ubuntu@<PUBLIC_IP>`.
+
+5. Mac: test the tunnel and the wrapper:
+
+```
+nc -vz 127.0.0.1 8226
+cd ~/aerial-sentinel
+~/isaac-mcp-venv/bin/python -c "import isaac_mcp; print(isaac_mcp.list_prims('/World', 5))"
+```
+
+6. Mac, in a new Terminal window (leave the tunnel window alone), start Claude Code from the project folder:
+
+```
+cd ~/aerial-sentinel
+claude
+```
+
+   - The server registration is stored on the Mac, so do **not** repeat `claude mcp add`.
+   - If you see `401` / `OAuth access token is invalid`, type `/login` and sign in again.
+
+7. Type `/mcp`. `isaac-sim` should show `connected` with 3 tools (`run_python`, `list_prims`, `save_scene`). The claude.ai entries marked "needs authentication" (Gmail, Calendar, Drive) can stay unconnected.
+8. Make a first read-only request to prove the link works, for example: "Use the isaac-sim tools to list the prims under /World/iris." Claude Code asks for approval before each tool call. Read the code before you approve it.
+9. Before bigger changes, save a backup: ask "Call save_scene", then on the Brev terminal:
+
+```
+docker cp isim-isaac-sim-1:/isaac-sim/drone_project.usd ~/drone_project.usd
+```
+
+### Closing out
+
+1. Ask Claude Code to "Call save_scene", then copy the file out with the `docker cp` command in step 9 above.
+2. Download `drone_project.usd` from JupyterLab and upload it to GitHub.
+3. Type `/exit` in Claude Code, and press Ctrl+C in the tunnel window.
+4. Stop the Brev instance (step 9 of the main run book).
+5. Next time, `brev refresh` first, since the instance IP can change.
+
+### Rules
+
+- **Never** open port 8226 in the Brev firewall. It runs arbitrary Python inside Isaac Sim and has no login. It stays on localhost and is reached only through the tunnel.
+- Back up the scene before any big change (step 8), and keep Claude Code's tool approvals on.
+- Claude Code sees text only, not the viewport, so describe what you see in terms of prim names.
+
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
@@ -112,11 +191,15 @@ Download `drone_project.usd` from the JupyterLab file browser (right-click > **D
 | "Waiting for stream..." for several minutes | UDP 47998 blocked, or Isaac Sim still loading | Check the log (step 5), then try your phone's hotspot |
 | `nc -vz <IP> 49100` times out (Mac) | Network blocks the port | Use a different network or a phone hotspot, then redo step 2 |
 | Iris model missing in the scene | Container was recreated | Re-run the two `docker cp` commands in step 4 |
+| `Cannot reach Isaac Sim at 127.0.0.1:8226` | Python server extension is off, the tunnel is closed, or Isaac Sim restarted | Redo steps 2 to 4 of section 10 |
+| `No module named 'mcp.server.fastmcp'` | mcp 2.x got installed | Run `pip install "mcp[cli]<2"` in the same Python |
+| `Permission denied (publickey)` on SSH | The Mac has no Brev key | Run `brev login`, then `brev refresh` |
+| `list_prims` fails with `GetAllDescendants` | Old copy of `isaac_mcp.py` | Replace it with the latest version |
 
 ## Quick facts
 
 - Instance: Brev, 1x L40S 48 GB, Ubuntu 22.04, Isaac Sim 6.0.0 container.
-- Ports: 8210 (web viewer), 49100 (signaling), 47998 (video).
+- Ports: 8210 (web viewer), 49100 (signaling), 47998 (video). Port 8226 (Python server) is localhost only and is never exposed.
 - Saved scene: `/isaac-sim/drone_project.usd` (inside the container) and `~/drone_project.usd` (on the instance disk).
 - Test the 49100 port from a Mac: `nc -vz <PUBLIC_IP> 49100`.
 - Do not put access tokens or keys in this repo.
