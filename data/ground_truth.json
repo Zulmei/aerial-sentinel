@@ -1,0 +1,85 @@
+{
+  "room_bounds": {
+    "min": [
+      -5.195960035655911,
+      -4.2298060948070075,
+      -3.8455890270999515
+    ],
+    "max": [
+      4.804046038116846,
+      5.781568376246189,
+      6.154425704210111
+    ],
+    "note": "min/max X,Y are the real room footprint; min/max Z are inflated by mislabeled full-height Floor2-5 panels and not used for floor height"
+  },
+  "floor_z": -0.7694985415641958,
+  "wall_margin_m": 0.5,
+  "distance_scale_factor": 0.9037379302298881,
+  "character_asset": "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/F_Business_02/F_Business_02.usd",
+  "used_capsule_fallback": false,
+  "foot_offset_m": 0.12477362155914307,
+  "people": [
+    {
+      "name": "Person_1",
+      "prim_path": "/World/Person_1",
+      "clock": 12,
+      "distance": 3.1630827558046084,
+      "x": 3.1630827558046084,
+      "y": -0.0,
+      "z": -0.6447249200050528,
+      "yaw_deg": 180.0
+    },
+    {
+      "name": "Person_2",
+      "prim_path": "/World/Person_2",
+      "clock": 2,
+      "distance": 3.6149517209195525,
+      "x": 1.8074758604597767,
+      "y": -3.1306400237706065,
+      "z": -0.6447249200050528,
+      "yaw_deg": 120.00000000000001
+    },
+    {
+      "name": "Person_3",
+      "prim_path": "/World/Person_3",
+      "clock": 5,
+      "distance": 2.7112137906896643,
+      "x": -2.3479800178279553,
+      "y": -1.355606895344832,
+      "z": -0.6447249200050528,
+      "yaw_deg": 29.999999999999993
+    },
+    {
+      "name": "Person_4",
+      "prim_path": "/World/Person_4",
+      "clock": 7,
+      "distance": 5.422427581379329,
+      "x": -4.69596003565591,
+      "y": 2.7112137906896647,
+      "z": -0.6447249200050528,
+      "yaw_deg": -30.000000000000004
+    },
+    {
+      "name": "Person_5",
+      "prim_path": "/World/Person_5",
+      "clock": 10,
+      "distance": 4.51868965114944,
+      "x": 2.2593448255747206,
+      "y": 3.913300029713258,
+      "z": -0.6447249200050528,
+      "yaw_deg": -120.00000000000001
+    }
+  ],
+  "ground_station": {
+    "name": "GroundStation",
+    "prim_path": "/World/GroundStation",
+    "x": -0.6,
+    "y": 0.0,
+    "z": -0.7444985415641958,
+    "size_m": [
+      0.3,
+      0.3,
+      0.05
+    ]
+  }
+}
