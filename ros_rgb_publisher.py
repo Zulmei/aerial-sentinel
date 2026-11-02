@@ -5,7 +5,7 @@
 # simulation has played, which otherwise keeps sending black frames) and publishes /rgb from the "rgb" annotator instead, on the
 # same render product (so it stays pixel-aligned with /depth) and stamped with simulation time like the graph's topics.
 #   exec(open("/isaac-sim/ros_rgb_publisher.py").read())        stop with ros_rgb_publisher["close"]()
-import numpy as np, rclpy, omni.kit.app, omni.timeline, omni.graph.core as og, omni.replicator.core as rep
+import numpy as np, rclpy, omni.kit.app, omni.timeline, omni.usd, omni.graph.core as og, omni.replicator.core as rep
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image as _RosImage
 from isaacsim.core.simulation_manager import SimulationManager
@@ -27,24 +27,39 @@ def _detach_graph_image_writers(rp, topic):
 
 def _make_ros_rgb_publisher(graph="/Graph/ROS_DroneCamera", topic="/rgb"):
     og.Controller.attribute("inputs:enabled", og.Controller.node(f"{graph}/RGBPublish")).set(False)
-    rp = og.Controller.attribute("outputs:renderProductPath", og.Controller.node(f"{graph}/RenderProduct")).get()
-    _detach_graph_image_writers(rp, topic)
     ann = rep.AnnotatorRegistry.get_annotator("rgb")
-    ann.attach([rp])
     if not rclpy.ok():
         rclpy.init()
     node = rclpy.create_node("drone_rgb_publisher")
     pub = node.create_publisher(_RosImage, topic, qos_profile_sensor_data)
     tl = omni.timeline.get_timeline_interface()
-    stats = {"sent": 0, "played": 0}
+    stats = {"sent": 0, "played": 0, "rp": None}
+
+    def attach_to_render_product():
+        """The graph creates its render product on the first played frame of a freshly opened scene, so attach
+        (or re-attach) once it exists."""
+        rp = og.Controller.attribute("outputs:renderProductPath", og.Controller.node(f"{graph}/RenderProduct")).get()
+        if not rp or rp == stats["rp"] or not omni.usd.get_context().get_stage().GetPrimAtPath(rp).IsValid():
+            return
+        if stats["rp"]:
+            try:
+                ann.detach()
+            except Exception:
+                pass
+        ann.attach([rp])
+        stats["rp"] = rp
 
     def on_update(_):
         if not tl.is_playing():
             stats["played"] = 0
             return
         stats["played"] += 1
-        if stats["played"] <= 10:                # the graph (re)attaches its writer on the first frames of each play
-            _detach_graph_image_writers(rp, topic)
+        if stats["played"] <= 10:                # render product appears / graph (re)attaches its writer on the first frames of each play
+            attach_to_render_product()
+            if stats["rp"]:
+                _detach_graph_image_writers(stats["rp"], topic)
+        if not stats["rp"]:
+            return
         x = ann.get_data()
         if not getattr(x, "size", 0):
             return
@@ -61,14 +76,24 @@ def _make_ros_rgb_publisher(graph="/Graph/ROS_DroneCamera", topic="/rgb"):
 
     def close(restore_graph_publisher=True):
         nonlocal sub
+        if stats.get("closed"):
+            return
+        stats["closed"] = True
         sub = None
-        ann.detach()
+        if stats["rp"]:
+            try:
+                ann.detach()
+            except Exception:                    # render product already gone (e.g. the stage was reopened)
+                pass
         node.destroy_node()
         if restore_graph_publisher:
-            og.Controller.attribute("inputs:enabled", og.Controller.node(f"{graph}/RGBPublish")).set(True)
+            try:
+                og.Controller.attribute("inputs:enabled", og.Controller.node(f"{graph}/RGBPublish")).set(True)
+            except Exception:
+                pass
 
-    return {"close": close, "stats": stats, "render_product": rp, "sub": lambda: sub}
+    return {"close": close, "stats": stats, "sub": lambda: sub}
 
 
 ros_rgb_publisher = _make_ros_rgb_publisher()
-print("drone /rgb publisher running on", ros_rgb_publisher["render_product"])
+print("drone /rgb publisher installed (starts sending when the simulation plays)")
