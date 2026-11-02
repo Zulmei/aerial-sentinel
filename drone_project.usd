@@ -1800,26 +1800,28 @@ def Xform "World"
         def Xform "Person_1"
         {
             float xformOp:rotateZ = 90
-            double3 xformOp:translate = (0, -1.4, 0)
+            double3 xformOp:translate = (0, -0.8, 0)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
                 prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_construction_01_new/male_adult_construction_01_new.usd@
             )
             {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
             }
         }
 
         def Xform "Person_2"
         {
             float xformOp:rotateZ = 270
-            double3 xformOp:translate = (0, 1.4, 0)
+            double3 xformOp:translate = (0, 0.8, 0)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
                 prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/female_adult_police_01_new/female_adult_police_01_new.usd@
             )
             {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
             }
         }
 
@@ -1833,6 +1835,301 @@ def Xform "World"
                 prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/F_Medical_01/F_Medical_01.usd@
             )
             {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_4"
+        {
+            float xformOp:rotateZ = 0
+            double3 xformOp:translate = (-1.61, -1.21, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/F_Business_02/F_Business_02.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_5"
+        {
+            float xformOp:rotateZ = 30
+            double3 xformOp:translate = (1.01, -1.78, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/F_Medical_01/F_Medical_01.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_6"
+        {
+            float xformOp:rotateZ = 90
+            double3 xformOp:translate = (-3.74, 1.35, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/M_Medical_01/M_Medical_01.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_7"
+        {
+            float xformOp:rotateZ = 285
+            double3 xformOp:translate = (-3.64, -1.65, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/female_adult_police_01_new/female_adult_police_01_new.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_8"
+        {
+            float xformOp:rotateZ = 180
+            double3 xformOp:translate = (-0.8, 3.65, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/female_adult_police_02/female_adult_police_02.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_9"
+        {
+            float xformOp:rotateZ = 60
+            double3 xformOp:translate = (-3.21, -0.69, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/female_adult_police_03_new/female_adult_police_03_new.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_10"
+        {
+            float xformOp:rotateZ = 300
+            double3 xformOp:translate = (0.82, 4.52, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_construction_01_new/male_adult_construction_01_new.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_11"
+        {
+            float xformOp:rotateZ = 120
+            double3 xformOp:translate = (3.61, -1.96, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_construction_03/male_adult_construction_03.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_12"
+        {
+            float xformOp:rotateZ = 165
+            double3 xformOp:translate = (2.67, -0.21, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_construction_05_new/male_adult_construction_05_new.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_13"
+        {
+            float xformOp:rotateZ = 285
+            double3 xformOp:translate = (-2.75, 1.89, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_police_04/male_adult_police_04.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_14"
+        {
+            float xformOp:rotateZ = 165
+            double3 xformOp:translate = (1.24, 0.78, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/F_Business_02/F_Business_02.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_15"
+        {
+            float xformOp:rotateZ = 225
+            double3 xformOp:translate = (-1.69, 1.92, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/F_Medical_01/F_Medical_01.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_16"
+        {
+            float xformOp:rotateZ = 45
+            double3 xformOp:translate = (2.16, 2.73, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/M_Medical_01/M_Medical_01.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_17"
+        {
+            float xformOp:rotateZ = 45
+            double3 xformOp:translate = (1.64, -0.23, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/female_adult_police_01_new/female_adult_police_01_new.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_18"
+        {
+            float xformOp:rotateZ = 225
+            double3 xformOp:translate = (-3.89, 2.51, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/female_adult_police_02/female_adult_police_02.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_19"
+        {
+            float xformOp:rotateZ = 210
+            double3 xformOp:translate = (1.36, 1.98, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/female_adult_police_03_new/female_adult_police_03_new.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_20"
+        {
+            float xformOp:rotateZ = 225
+            double3 xformOp:translate = (2.52, 4.5, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_construction_01_new/male_adult_construction_01_new.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_21"
+        {
+            float xformOp:rotateZ = 225
+            double3 xformOp:translate = (-0.41, 2.48, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_construction_03/male_adult_construction_03.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_22"
+        {
+            float xformOp:rotateZ = 135
+            double3 xformOp:translate = (-1.97, 0.69, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_construction_05_new/male_adult_construction_05_new.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_23"
+        {
+            float xformOp:rotateZ = 30
+            double3 xformOp:translate = (3.42, 2.67, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_police_04/male_adult_police_04.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
+            }
+        }
+
+        def Xform "Person_24"
+        {
+            float xformOp:rotateZ = 60
+            double3 xformOp:translate = (-3.39, 0.32, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Xform "Character" (
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/F_Business_02/F_Business_02.usd@
+            )
+            {
+                double3 xformOp:scale = (0.5, 0.5, 0.5)
             }
         }
     }
