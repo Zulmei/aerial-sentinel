@@ -19,6 +19,8 @@ from std_msgs.msg import Float32MultiArray
 from vision_msgs.msg import Detection2DArray, Detection2D, ObjectHypothesisWithPose
 
 SCORE_MIN = 0.5        # detector confidence needed for a box to be considered (depth check rejects the false ones)
+DETECT_SCALE = 3       # the 640x400 image is enlarged this much before detection (small, half-size people from ~2.7 m:
+                       # 2x found 4 of 8, 3x found 6 of 8; ~40 ms per frame on an L40S)
 PERSON_LABEL = 1       # COCO class id for person
 FLOOR_GAP = 0.25       # m: a pixel is "raised" if it is at least this much nearer than the fitted floor plane
 BLOB_MIN_PX = 150      # raised blobs smaller than this are ignored
@@ -35,6 +37,8 @@ class PeopleDetector(Node):
         self.dev = "cuda" if torch.cuda.is_available() else "cpu"
         w = torchvision.models.detection.FasterRCNN_ResNet50_FPN_Weights.COCO_V1
         self.model = torchvision.models.detection.fasterrcnn_resnet50_fpn(weights=w).eval().to(self.dev)
+        self.model.transform.min_size = (400 * DETECT_SCALE,)
+        self.model.transform.max_size = 640 * DETECT_SCALE
         self.K = None; self.depth = {}; self.rgb = None
         self.create_subscription(CameraInfo, "/camera_info", self.on_info, qos_profile_sensor_data)
         self.create_subscription(Image, "/depth", self.on_depth, qos_profile_sensor_data)

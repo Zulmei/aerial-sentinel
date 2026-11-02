@@ -47,6 +47,9 @@ def _make_people_viewer():
 
     def close():
         nonlocal sub
+        if state.get("closed"):
+            return
+        state["closed"] = True
         sub = None
         win.visible = False
         win.destroy()
