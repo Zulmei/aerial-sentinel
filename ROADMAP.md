@@ -16,6 +16,27 @@ Playback runs at about 10 fps (it was ~15–20 fps before the 24-person crowd wa
 
 Related open issue: both viewports flash black during playback (cause unknown); check whether it changes with the above.
 
+### Measured 2026-11-06 (8 s windows while playing, ±1 fps noise)
+
+Baseline 8–10 fps. Each frame advances the sim by 1/60 s, so speed vs real time = fps / 60 (~0.15×). **Paused with everything on: 49 fps**, so most of the cost only appears while playing; rendering is not the main problem.
+
+| Change (one at a time) | fps | Verdict |
+|---|---|---|
+| 24 people deactivated (bare sim) | 17.5 → 29 | Big, but NOT the skeletons: after converting the people to static meshes (no skeleton/rig) the bare sim is still 17.9. Hiding gives nothing either. Cause unknown; needs a profiler |
+| Detector paused | +3–4 | Big: shares the GPU |
+| RGB republisher closed | +3 | Big: `ann.get_data()` copies the image back from the GPU every frame |
+| ROS camera + clock graphs disabled | +2.5 | Medium |
+| Flight loop stopped | +1.5 | Small |
+| RTX Real-Time instead of path tracing | +1 | Small |
+| Viewport 640×360 / viewer window closed | 0 | None |
+| CPU physics instead of GPU | −2 | Worse, keep GPU |
+
+Everything above off at once ≈ 20 fps; bare sim without people ≈ 29 fps.
+
+**Update (same day):** people converted to static meshes (`/isaac-sim/people_static/`, backup before: `drone_project_backup_2026-11-06_before_static_people.usd`). Looks identical, detection works, but **no fps gain**. New measurement with the drone hovering at 2.7 m over people: everything on 9.7 fps, **detector paused 18 fps**, so the detector is the biggest cost while actually flying (the floor-level test understated it).
+
+Fix ideas, best first: run detection less often / at a smaller DETECT_SCALE, publish /rgb every 2nd–3rd frame or without a blocking readback, profile what the people's geometry costs while playing.
+
 Note: Visual SLAM would **not** make the simulation smoother; it adds load (an extra stereo camera pair to render and more GPU work).
 
 ## 2. Dashboard
@@ -34,7 +55,14 @@ Recommended: a small ROS 2 node that streams the data (JSON over a websocket) to
 
 Alternative: [Foxglove](https://foxglove.dev) (ready-made robotics dashboard with 3D, image and plot panels). Quicker to start but generic-looking, and its bridge needs a full ROS 2 install on the instance.
 
-### First version
+### First version — built 2026-11-06
+
+Files (at the top of the repo, copied to `/isaac-sim/`; started by `start_people_detection.py`):
+- `drone_state_publisher.py` (inside Isaac Sim): `/drone/pose`, `/drone/camera_pose`, `/people/ground_truth`; writes `/isaac-sim/dashboard_floorplan.json`
+- `dashboard_node.py` + `run_dashboard.sh` (separate process, bundled ROS 2): floor positions of detected people (`/people/world_positions`, checked against the true positions: 4–8 cm off), serves `dashboard.html`, live state as server-sent events and the annotated camera as MJPEG on `127.0.0.1:8230`
+- Open on the Mac: `ssh -F ~/.brev/ssh_config -o ControlMaster=no -N -L 8230:127.0.0.1:8230 <brev-instance>`, then http://localhost:8230
+
+Known rough edges: the camera feed is rotated 90° relative to the minimap (the camera is mounted sideways); the nearest-distance line is jagged when the detector drops people between frames; "found so far" can count one person twice when early detections during a climb are off by more than 0.35 m.
 
 - **Minimap** — room floor plan from above, the drone icon with its heading and a shaded camera footprint, detected people as dots coloured by distance and labelled with it
 - **Live camera feed** with the green boxes and distances

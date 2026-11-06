@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aerial Sentinel</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f3f2ef; --surface-1: #fcfcfb; --border: #e2e1dc;
+    --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #8a8984;
+    --grid: #ecebe7; --wall: #b9b8b1; --floor: #f7f6f3; --table: #dedcd5;
+    --series-1: #2a78d6; --footprint: rgba(42, 120, 214, 0.14); --footprint-edge: rgba(42, 120, 214, 0.55);
+    --near: #184f95; --mid: #2a78d6; --far: #86b6ef; --found: #8a8984; --drone: #0b0b0b;
+    --ok: #008300; --warn: #c98500;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --page: #121211; --surface-1: #1a1a19; --border: #2c2c2a;
+      --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8d8c86;
+      --grid: #262624; --wall: #5a5955; --floor: #1f1f1d; --table: #34332f;
+      --series-1: #3987e5; --footprint: rgba(57, 135, 229, 0.18); --footprint-edge: rgba(57, 135, 229, 0.7);
+      --near: #cde2fb; --mid: #6da7ec; --far: #2a78d6; --found: #8d8c86; --drone: #f0efec;
+      --ok: #3fb950; --warn: #e3a008;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #121211; --surface-1: #1a1a19; --border: #2c2c2a;
+    --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8d8c86;
+    --grid: #262624; --wall: #5a5955; --floor: #1f1f1d; --table: #34332f;
+    --series-1: #3987e5; --footprint: rgba(57, 135, 229, 0.18); --footprint-edge: rgba(57, 135, 229, 0.7);
+    --near: #cde2fb; --mid: #6da7ec; --far: #2a78d6; --found: #8d8c86; --drone: #f0efec;
+    --ok: #3fb950; --warn: #e3a008;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text-primary);
+         font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1400px; margin: 0 auto; padding: 16px; display: grid; gap: 12px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  .status { color: var(--text-secondary); font-size: 13px; display: flex; gap: 14px; align-items: center; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--text-muted); }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); }
+  .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  .tile, .panel { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; }
+  .tile { padding: 12px 14px; }
+  .tile .label { color: var(--text-secondary); font-size: 12px; }
+  .tile .value { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .tile .unit { font-size: 14px; color: var(--text-secondary); font-weight: 400; margin-left: 2px; }
+  .tile .sub { color: var(--text-muted); font-size: 12px; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  .panel { padding: 12px 14px; position: relative; min-width: 0; }
+  .panel h2 { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: var(--text-secondary); }
+  canvas { display: block; width: 100%; }
+  #map { aspect-ratio: 1.08; }
+  #chart { height: 200px; }
+  .cam-wrap { position: relative; aspect-ratio: 640 / 400; background: var(--floor); border-radius: 6px; overflow: hidden; }
+  .cam-wrap img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .cam-wrap .stale { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+                     color: var(--text-secondary); background: color-mix(in srgb, var(--surface-1) 80%, transparent); }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--text-secondary); font-size: 12px; margin-top: 8px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+         border-radius: 6px; padding: 6px 8px; font-size: 12px; color: var(--text-primary); white-space: nowrap;
+         box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; z-index: 2; }
+  .tip .k { color: var(--text-secondary); }
+  .people-list { margin-top: 10px; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  @media (max-width: 900px) {
+    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .row { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Aerial Sentinel</h1>
+    <div class="status">
+      <span><span id="conn-dot" class="dot"></span><span id="conn">connecting…</span></span>
+      <span id="simtime">sim time –</span>
+    </div>
+  </header>
+
+  <section class="tiles">
+    <div class="tile"><div class="label">People in view</div><div class="value" id="t-inview">–</div><div class="sub">from the simulation</div></div>
+    <div class="tile"><div class="label">Detected now</div><div class="value" id="t-detected">–</div><div class="sub" id="t-detected-sub">by the detector</div></div>
+    <div class="tile"><div class="label">Found so far</div><div class="value" id="t-found">–</div><div class="sub">this run</div></div>
+    <div class="tile"><div class="label">Drone height</div><div class="value"><span id="t-height">–</span><span class="unit">m</span></div><div class="sub">above the floor</div></div>
+    <div class="tile"><div class="label">Detector rate</div><div class="value"><span id="t-fps">–</span><span class="unit">fps</span></div><div class="sub">last 5 s</div></div>
+  </section>
+
+  <section class="row">
+    <div class="panel">
+      <h2>Minimap</h2>
+      <canvas id="map"></canvas>
+      <div class="tip" id="map-tip"></div>
+      <div class="legend">
+        <span><span class="sw" style="background:var(--near)"></span>detected, near</span>
+        <span><span class="sw" style="background:var(--far)"></span>detected, far</span>
+        <span><span class="sw" style="border:2px solid var(--found)"></span>found earlier</span>
+        <span><span class="sw" style="background:var(--footprint);border:1px solid var(--footprint-edge);border-radius:2px"></span>camera view</span>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Drone camera</h2>
+      <div class="cam-wrap">
+        <img id="cam" alt="Drone camera with detected people boxed">
+        <div class="stale" id="cam-stale">waiting for detector images…</div>
+      </div>
+      <div class="people-list" id="people-list"></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Distance to the nearest detected person (last 60 s of sim time)</h2>
+    <canvas id="chart"></canvas>
+    <div class="tip" id="chart-tip"></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let plan = null, state = null, lastMsg = 0;
+
+function fit(canvas) {                       // crisp canvas at any devicePixelRatio; returns css-pixel size
+  const r = canvas.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  const w = Math.max(1, Math.round(r.width * d)), h = Math.max(1, Math.round(r.height * d));
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  const ctx = canvas.getContext("2d"); ctx.setTransform(d, 0, 0, d, 0, 0);
+  return { ctx, w: r.width, h: r.height };
+}
+
+// ---------- minimap ----------
+const map = document.getElementById("map"), mapTip = document.getElementById("map-tip");
+let mapXf = null, mapHits = [];
+function distColor(d) { return d < 2.6 ? css("--near") : d < 3.2 ? css("--mid") : css("--far"); }
+
+function drawMap() {
+  if (!plan) return;
+  const { ctx, w, h } = fit(map);
+  const [x0, y0, x1, y1] = plan.bounds, pad = 14;
+  const s = Math.min((w - 2 * pad) / (x1 - x0), (h - 2 * pad) / (y1 - y0));
+  const ox = (w - s * (x1 - x0)) / 2, oy = (h - s * (y1 - y0)) / 2;
+  const X = x => ox + (x - x0) * s, Y = y => h - oy - (y - y0) * s;   // world y up -> screen up
+  mapXf = { X, Y, s };
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = css("--floor"); ctx.fillRect(X(x0), Y(y1), s * (x1 - x0), s * (y1 - y0));
+  ctx.strokeStyle = css("--grid"); ctx.lineWidth = 1;                  // 1 m grid
+  for (let gx = Math.ceil(x0); gx <= x1; gx++) { ctx.beginPath(); ctx.moveTo(X(gx), Y(y0)); ctx.lineTo(X(gx), Y(y1)); ctx.stroke(); }
+  for (let gy = Math.ceil(y0); gy <= y1; gy++) { ctx.beginPath(); ctx.moveTo(X(x0), Y(gy)); ctx.lineTo(X(x1), Y(gy)); ctx.stroke(); }
+  if (plan.table) { const [a, b, c, d] = plan.table; ctx.fillStyle = css("--table"); ctx.fillRect(X(a), Y(d), s * (c - a), s * (d - b)); }
+  ctx.fillStyle = css("--wall");
+  for (const [a, b, c, d] of plan.walls) ctx.fillRect(X(a), Y(d), Math.max(2, s * (c - a)), Math.max(2, s * (d - b)));
+  const [tx, ty] = plan.takeoff; ctx.strokeStyle = css("--text-muted"); ctx.lineWidth = 1.5;   // take-off spot
+  ctx.beginPath(); ctx.arc(X(tx), Y(ty), 7, 0, 2 * Math.PI); ctx.stroke();
+  ctx.fillStyle = css("--text-muted"); ctx.font = "11px system-ui"; ctx.fillText("H", X(tx) - 3.5, Y(ty) + 4);
+  mapHits = [];
+  if (!state) return;
+  if (state.footprint) {
+    ctx.beginPath(); state.footprint.forEach(([px, py], i) => i ? ctx.lineTo(X(px), Y(py)) : ctx.moveTo(X(px), Y(py)));
+    ctx.closePath(); ctx.fillStyle = css("--footprint"); ctx.fill(); ctx.strokeStyle = css("--footprint-edge"); ctx.lineWidth = 1; ctx.stroke();
+  }
+  const surf = css("--surface-1");
+  for (const f of state.found) {                                      // found earlier: hollow ring
+    ctx.beginPath(); ctx.arc(X(f.x), Y(f.y), 5, 0, 2 * Math.PI);
+    ctx.lineWidth = 2; ctx.strokeStyle = css("--found"); ctx.stroke();
+    mapHits.push({ x: X(f.x), y: Y(f.y), html: `<b>Person #${f.id}</b><br><span class="k">closest</span> ${f.closest.toFixed(2)} m<br><span class="k">seen in</span> ${f.n} detections<br><span class="k">at</span> (${f.x.toFixed(2)}, ${f.y.toFixed(2)})` });
+  }
+  ctx.font = "600 11px system-ui"; ctx.textBaseline = "middle";
+  for (const d of state.detected) {                                   // detected now: filled dot + distance label
+    ctx.beginPath(); ctx.arc(X(d.x), Y(d.y), 5, 0, 2 * Math.PI);
+    ctx.fillStyle = distColor(d.dist); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = surf; ctx.stroke();
+    const label = d.dist.toFixed(2) + " m";
+    ctx.lineWidth = 3; ctx.strokeStyle = surf; ctx.strokeText(label, X(d.x) + 9, Y(d.y));
+    ctx.fillStyle = css("--text-primary"); ctx.fillText(label, X(d.x) + 9, Y(d.y));
+  }
+  ctx.textBaseline = "alphabetic";
+  if (state.drone) {                                                  // drone: arrow pointing along its heading
+    const { x, y, yaw } = state.drone, cx = X(x), cy = Y(y);
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(-yaw);
+    ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, 7); ctx.lineTo(-3, 0); ctx.lineTo(-7, -7); ctx.closePath();
+    ctx.fillStyle = css("--drone"); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = surf; ctx.stroke(); ctx.restore();
+    mapHits.push({ x: cx, y: cy, html: `<b>Drone</b><br><span class="k">height</span> ${state.drone.z.toFixed(2)} m<br><span class="k">at</span> (${x.toFixed(2)}, ${y.toFixed(2)})` });
+  }
+}
+map.addEventListener("mousemove", e => {
+  const r = map.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  let best = null, bd = 14;
+  for (const h of mapHits) { const d = Math.hypot(h.x - mx, h.y - my); if (d < bd) { bd = d; best = h; } }
+  if (!best) { mapTip.style.display = "none"; return; }
+  mapTip.innerHTML = best.html; mapTip.style.display = "block";
+  const pr = map.parentElement.getBoundingClientRect();
+  mapTip.style.left = Math.min(r.left - pr.left + best.x + 12, pr.width - mapTip.offsetWidth - 8) + "px";
+  mapTip.style.top = (r.top - pr.top + best.y + 12) + "px";
+});
+map.addEventListener("mouseleave", () => mapTip.style.display = "none");
+
+// ---------- chart ----------
+const chart = document.getElementById("chart"), chartTip = document.getElementById("chart-tip");
+let chartXf = null, hoverX = null;
+function drawChart() {
+  const { ctx, w, h } = fit(chart);
+  ctx.clearRect(0, 0, w, h);
+  const L = 40, R = 12, T = 8, B = 24, pw = w - L - R, ph = h - T - B;
+  const hist = state ? state.history : [];
+  const now = state && state.sim_t != null ? state.sim_t : 0;
+  const tStart = Math.max(0, now - 60), tEnd = tStart + 60;          // first minute fills left to right
+  const vals = hist.map(p => p[1]).filter(v => v != null);
+  const yMax = Math.max(4, Math.ceil(Math.max(0, ...vals) + 0.5));
+  const X = t => L + (t - tStart) / 60 * pw, Y = v => T + ph - v / yMax * ph;
+  chartXf = { X, tStart, tEnd, L, pw, T, ph, Y };
+  ctx.font = "11px system-ui"; ctx.fillStyle = css("--text-muted"); ctx.strokeStyle = css("--grid"); ctx.lineWidth = 1;
+  for (let v = 0; v <= yMax; v++) {
+    ctx.beginPath(); ctx.moveTo(L, Y(v)); ctx.lineTo(L + pw, Y(v)); ctx.stroke();
+    ctx.textAlign = "right"; ctx.fillText(v + " m", L - 6, Y(v) + 4);
+  }
+  ctx.textAlign = "center";
+  for (let t = Math.ceil(tStart / 10) * 10; t <= tEnd; t += 10) ctx.fillText(t.toFixed(0) + " s", X(t), h - 6);
+  ctx.textAlign = "left";
+  if (!hist.length) { ctx.fillStyle = css("--text-muted"); ctx.fillText("no detections yet: press Play and fly over people", L + 10, T + ph / 2); return; }
+  ctx.strokeStyle = css("--series-1"); ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.lineCap = "round";
+  ctx.beginPath(); let pen = false;
+  for (const [t, v] of hist) {
+    if (v == null || t < tStart) { pen = false; continue; }             // gap when nobody is detected
+    pen ? ctx.lineTo(X(t), Y(v)) : ctx.moveTo(X(t), Y(v)); pen = true;
+  }
+  ctx.stroke();
+  const last = hist[hist.length - 1];
+  if (last && last[1] != null) {
+    ctx.beginPath(); ctx.arc(X(last[0]), Y(last[1]), 4, 0, 2 * Math.PI); ctx.fillStyle = css("--series-1"); ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = css("--surface-1"); ctx.stroke();
+    ctx.fillStyle = css("--text-primary"); ctx.font = "600 11px system-ui"; ctx.textAlign = "right";
+    ctx.fillText(last[1].toFixed(2) + " m", Math.min(X(last[0]) - 8, L + pw), Y(last[1]) - 8); ctx.textAlign = "left";
+  }
+  if (hoverX != null) {                                                // crosshair + nearest sample
+    const t = tStart + (hoverX - L) / pw * 60;
+    let best = null; for (const p of hist) if (!best || Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+    if (best && Math.abs(X(best[0]) - hoverX) < 30) {
+      ctx.strokeStyle = css("--text-muted"); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X(best[0]), T); ctx.lineTo(X(best[0]), T + ph); ctx.stroke();
+      if (best[1] != null) { ctx.beginPath(); ctx.arc(X(best[0]), Y(best[1]), 5, 0, 2 * Math.PI); ctx.fillStyle = css("--series-1"); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = css("--surface-1"); ctx.stroke(); }
+      chartTip.innerHTML = `<span class="k">sim time</span> ${best[0].toFixed(1)} s<br><b>${best[1] == null ? "nobody detected" : best[1].toFixed(2) + " m"}</b>`;
+      chartTip.style.display = "block";
+      chartTip.style.left = Math.min(X(best[0]) + 26, chart.parentElement.clientWidth - chartTip.offsetWidth - 8) + "px";
+      chartTip.style.top = "40px";
+    } else chartTip.style.display = "none";
+  } else chartTip.style.display = "none";
+}
+chart.addEventListener("mousemove", e => { hoverX = e.clientX - chart.getBoundingClientRect().left; drawChart(); });
+chart.addEventListener("mouseleave", () => { hoverX = null; drawChart(); });
+
+// ---------- tiles, camera ----------
+const $ = id => document.getElementById(id);
+function render() {
+  drawMap(); drawChart();
+  if (!state) return;
+  $("t-inview").textContent = state.in_view ?? "–";
+  $("t-detected").textContent = state.detected.length;
+  $("t-found").textContent = state.found.length;
+  $("t-height").textContent = state.drone ? state.drone.z.toFixed(2) : "–";
+  $("t-fps").textContent = state.detector_fps.toFixed(1);
+  $("simtime").textContent = state.sim_t != null ? `sim time ${state.sim_t.toFixed(1)} s` : "sim time –";
+  $("people-list").textContent = state.detected.length
+    ? "In view: " + state.detected.map((d, i) => `#${i + 1} ${d.dist.toFixed(2)} m`).join(" · ") : "Nobody detected in the current image";
+}
+const cam = $("cam"), camStale = $("cam-stale");
+cam.addEventListener("load", () => camStale.style.display = "none");
+function startCamera() { cam.src = "/camera.mjpg?" + Date.now(); }
+startCamera();
+
+function connect() {
+  const es = new EventSource("/events");
+  es.onmessage = e => { state = JSON.parse(e.data); lastMsg = Date.now(); render(); };
+  es.onerror = () => { $("conn").textContent = "reconnecting…"; $("conn-dot").className = "dot warn"; };
+}
+setInterval(() => {                                                   // connection + freshness indicator
+  const live = Date.now() - lastMsg < 2000;
+  const playing = state && state.det_age != null && state.det_age < 2;
+  $("conn").textContent = !live ? "no connection to the dashboard node" : playing ? "live" : "connected, simulation not playing or no detections";
+  $("conn-dot").className = "dot " + (!live ? "warn" : playing ? "ok" : "");
+  camStale.style.display = playing ? "none" : "flex";
+  if (!live && cam.naturalWidth === 0) startCamera();
+}, 1000);
+fetch("/floorplan.json").then(r => r.json()).then(p => { plan = p; render(); });
+connect();
+window.addEventListener("resize", render);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+</script>
+</body>
+</html>
