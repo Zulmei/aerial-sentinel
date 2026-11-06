@@ -101,9 +101,20 @@ docker ps -a
 
 Nothing to rebuild. Skip to Section 6. (Ask the group chat what the last IP was if you are not sure.)
 
-### Case B: the IP changed, or the containers are not running
+### Case B1: the containers are running, but the IP changed (quick fix)
 
-The viewer has the IP written into its code when it is built, so it **must be rebuilt** whenever the IP changes. Replace `<NEW_IP>` with the number from Section 4:
+The stream still points at the old IP. This script fixes it in place without restarting anything (the scene stays open, no files need copying back). It needs the project files in `~/aerial-sentinel` on the instance (see Case B2):
+
+```
+bash ~/aerial-sentinel/fix_stream_ip.sh --check
+bash ~/aerial-sentinel/fix_stream_ip.sh
+```
+
+The first line only shows the IPs in use; the second switches to the instance's current IP. Then hard-refresh the viewer tab (Ctrl+Shift+R, or Cmd+Shift+R on a Mac). Go on to Section 6.
+
+### Case B2: the containers are not running (or Case B1 did not help)
+
+The viewer has the IP written into its code when it is built, so it **must be rebuilt** with the new IP. Replace `<NEW_IP>` with the number from Section 4:
 
 ```
 cd ~/IsaacSim
@@ -111,12 +122,15 @@ ISAACSIM_HOST=<NEW_IP> ISAAC_SIM_IMAGE=nvcr.io/nvidia/isaac-sim:6.0.0 \
   docker compose -p isim -f tools/docker/docker-compose.yml up -d --build --force-recreate
 ```
 
-Rebuilding creates a fresh, empty container, so you must copy the project files back in:
+Rebuilding creates a fresh, empty container, so you must copy the project files back in. First put the latest files from the GitHub repo in `~/aerial-sentinel` on the instance (`git pull` if it is a clone, or upload them through JupyterLab), then:
 
 ```
 docker cp ~/PegasusSimulator/extensions/pegasus.simulator/pegasus/simulator/assets/Robots/Iris isim-isaac-sim-1:/isaac-sim/Iris
-docker cp ~/drone_project.usd isim-isaac-sim-1:/isaac-sim/drone_project.usd
+cd ~/aerial-sentinel
+for f in drone_project.usd people_static *.py *.sh dashboard.html; do docker cp "$f" isim-isaac-sim-1:/isaac-sim/; done
 ```
+
+The `people_static` folder must sit next to `drone_project.usd`, or the 24 people disappear from the scene.
 
 **Optional check** that the viewer has the right IP. The first command should print a file name. The second should print nothing (replace `<OLD_IP>` with the previous IP):
 
@@ -159,6 +173,24 @@ In Isaac Sim choose **File > Open** and enter:
 ```
 file:///isaac-sim/drone_project.usd
 ```
+
+### Start flying and detecting people
+
+Make sure the simulation is **stopped** (square Stop button), then open **Window > Script Editor** and run:
+
+```python
+exec(open("/isaac-sim/start_people_detection.py").read())
+```
+
+This sets up keyboard flight, the people detector, the "Drone People Detection" window and the dashboard (Section 12). Then press **Play**, click once inside the 3D view, and fly:
+
+| Key | Action |
+|---|---|
+| Arrow keys | forward / back / sideways |
+| I / K | up / down |
+| J / L | turn left / right |
+
+People show up with green boxes and distances from about 2.5 to 3 m up. The ceiling is at about 3.4 m, so don't go much higher. To restart everything, press Stop and run the line again.
 
 ---
 
@@ -232,7 +264,7 @@ claude mcp add --transport stdio isaac-sim -- ~/isaac-mcp-venv/bin/python ~/aeri
 ### Every session
 
 1. Finish Sections 2 to 7 so Isaac Sim is running and the scene is open.
-2. In Isaac Sim choose **Window > Extensions**, search for `isaacsim.code_editor.python_server`, and switch it on. It turns off every time Isaac Sim restarts.
+2. The Python server extension (`isaacsim.code_editor.python_server`) now switches on automatically. If step 3 shows nothing, turn it on in **Window > Extensions**.
 3. In the Brev terminal, check it is listening (you should see a line on `127.0.0.1:8226`):
 
    ```
@@ -242,14 +274,10 @@ claude mcp add --transport stdio isaac-sim -- ~/isaac-mcp-venv/bin/python ~/aeri
 4. On the Mac, after any stop and start, run `brev refresh` first. Then open the tunnel in its **own Terminal window** and leave it open:
 
    ```
-   brev port-forward <INSTANCE_NAME> --port 8226:8226
+   ssh -F ~/.brev/ssh_config -o ControlMaster=no -N -L 8226:127.0.0.1:8226 <INSTANCE_NAME>
    ```
 
-   Fallback if that does not reach Isaac Sim:
-
-   ```
-   ssh -i ~/.brev/brev.pem -N -L 8226:127.0.0.1:8226 ubuntu@<PUBLIC_IP>
-   ```
+   It prints nothing while it works. `brev ls` shows the instance name.
 
 5. On the Mac, test the tunnel and the wrapper:
 
@@ -307,15 +335,35 @@ If you are also testing on the physical Tello drone at home:
 
 ---
 
+## 12. Optional: open the dashboard
+
+The dashboard is a web page with a map of the room (the drone, what its camera sees, the people it has found), the camera feed with boxes, live numbers and a distance chart. The start command in Section 7 runs it on the instance. For safety it is not exposed to the internet, so you reach it through a tunnel from your computer.
+
+You need the Brev CLI on your computer, signed in (Section 10's one-time setup, first three lines: install, `brev login`, `brev refresh`). You do not need the Claude Code parts.
+
+1. In a terminal on your computer, run this and leave it open (it prints nothing while it works):
+
+   ```
+   ssh -F ~/.brev/ssh_config -o ControlMaster=no -N -L 8230:127.0.0.1:8230 <INSTANCE_NAME>
+   ```
+
+2. In Chrome, open http://localhost:8230
+3. Press **Play** in Isaac Sim and fly over the people. The top right says "live" while detections arrive.
+
+---
+
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | Page does not load at all | Firewall rules locked to an old IP (not yours) | Redo Section 3 from your current network |
-| "Sign in request timed out" | Viewer has an old IP built in, or the 49100 rule is wrong | Rebuild with Section 5 Case B, and recheck all three firewall rules |
+| "Sign in request timed out" | Viewer has an old IP built in, or the 49100 rule is wrong | Section 5 Case B1 (or rebuild with Case B2), and recheck all three firewall rules |
 | "No offer is received from remote" | Isaac Sim was still loading, or a stuck session | Close the tab. Run `docker restart isim-isaac-sim-1` **once**. Wait for a new "app ready" line. Reconnect |
 | "Waiting for stream..." for several minutes | Video port 47998 blocked, or Isaac Sim still loading | Check the log (Section 6), then try your phone's hotspot |
-| Iris drone model missing in the scene | Container was recreated | Re-run the two `docker cp` commands in Section 5 |
+| Viewer page loads, but the stream never connects after the instance restarted | The instance got a new IP | Section 5, Case B1 |
+| Iris drone or the 24 people missing in the scene | Container was recreated, or `people_static` was not copied | Re-run the `docker cp` commands in Section 5, Case B2 |
+| Dashboard page does not load | The 8230 tunnel is not running | Section 12 step 1 |
+| Dashboard says "no connection to the dashboard node" | The dashboard was not started | Run the start command in Section 7 again (with the simulation stopped) |
 | Scene is old or missing my changes | Someone else saved over it, or the container was rebuilt | Download the latest `drone_project.usd` from GitHub, upload it to the instance, and `docker cp` it in |
 | `Cannot reach Isaac Sim at 127.0.0.1:8226` (Section 10) | Python server extension is off, the tunnel is closed, or Isaac Sim restarted | Redo Section 10 steps 2 to 4 |
 | `No module named 'mcp.server.fastmcp'` (Section 10) | Version 2 of `mcp` got installed | Run `pip install "mcp[cli]<2"` in the same Python |
@@ -328,7 +376,9 @@ If a network keeps blocking the ports, test from a Mac with `nc -vz <PUBLIC_IP> 
 ## Quick facts
 
 - Instance: Brev, 1x L40S 48 GB GPU, Ubuntu 22.04, Isaac Sim 6.0.0 container.
-- Ports: 8210 (web viewer), 49100 (signaling), 47998 (video). Port 8226 is localhost only and never exposed.
+- Ports: 8210 (web viewer), 49100 (signaling), 47998 (video). Ports 8226 (Python server) and 8230 (dashboard) are localhost only, reached through tunnels, and never exposed.
+- Start flying and detection: `exec(open("/isaac-sim/start_people_detection.py").read())` in the Script Editor, simulation stopped.
+- Dashboard: tunnel port 8230 (Section 12), then http://localhost:8230
 - Saved scene: `/isaac-sim/drone_project.usd` (inside the container) and `~/drone_project.usd` (on the instance disk).
 - Running cost: about $1.79/hr. Stopped cost: about $0.03/hr.
 - Viewer address: `http://<PUBLIC_IP>:8210` (http, one Chrome tab).
@@ -339,10 +389,10 @@ If a network keeps blocking the ports, test from a Mac with `nc -vz <PUBLIC_IP> 
 2. [ ] Brev: **Start** the instance, wait for **Running**.
 3. [ ] Revoke and re-add ports 8210, 47998, 49100 with **Allow Only My IP**.
 4. [ ] Get the IP: `curl -s ifconfig.me; echo`
-5. [ ] `cd ~/IsaacSim` then `docker ps -a`. If the IP changed, rebuild (Case B) and re-copy the two files.
+5. [ ] `cd ~/IsaacSim` then `docker ps -a`. If the IP changed: `bash ~/aerial-sentinel/fix_stream_ip.sh` (Case B1), or rebuild and re-copy the files (Case B2).
 6. [ ] Wait for a new "app ready" in the logs.
 7. [ ] Chrome, one tab: `http://<PUBLIC_IP>:8210`
-8. [ ] File > Open: `file:///isaac-sim/drone_project.usd`
+8. [ ] File > Open: `file:///isaac-sim/drone_project.usd`, then run the start command (Section 7) and press Play.
 9. [ ] Work. Export with the Script Editor every so often.
 10. [ ] Back up: `docker cp` out, download from JupyterLab, upload to GitHub.
 11. [ ] **Stop** the instance (never Delete). Tell the group chat.
