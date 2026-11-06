@@ -20,6 +20,7 @@ Isaac Sim 6.0 quadrotor (Iris) with a downward-facing RealSense D455. It detects
 | `drone_state_publisher.py` | Runs inside Isaac Sim: publishes the drone and camera pose and the people's true positions, and writes the room's floor plan for the dashboard. |
 | `dashboard_node.py`, `run_dashboard.sh`, `dashboard.html` | The dashboard: a ROS 2 node that places detected people on the floor and serves the web page, its launcher, and the page itself. |
 | `check_camera_pipeline.py` | Diagnostic: attaches rgb/depth annotators to the viewport and reports whether camera data flows. |
+| `fix_stream_ip.sh` | Run on the cloud machine after its public IP changes: points the running web viewer and Isaac Sim's stream at the new IP without a rebuild (`--check` only shows the IPs). |
 | `isaac_mcp.py` | Small MCP server that forwards Python to a running Isaac Sim (`127.0.0.1:8226`). |
 | `ROADMAP.md` | Next steps: the lag investigation, dashboard plans and ideas, and notes on Visual SLAM. |
 
@@ -87,6 +88,6 @@ Known rough edges: the camera feed is rotated 90° relative to the minimap (the 
 - In Isaac Sim 6.0 the graph's built-in `/rgb` publisher sends all-black images (its RGBA-to-RGB conversion step outputs zeros; depth is unaffected). `ros_rgb_publisher.py` disables it and publishes the colour image itself.
 - Playback runs at about 8–10 fps with everything running (each frame advances the simulation 1/60 s, so it moves at about 1/6 of real time). The detector is the biggest single cost while flying over people; measurements are in `ROADMAP.md`.
 - The people were turned into plain meshes (no skeleton) on 2026-11-06. They look the same and can still be moved by changing their position, but they cannot play walking animations.
-- If the web viewer stream stops connecting after the cloud machine restarts, its public IP has probably changed: Isaac Sim's livestream `publicIp` and the web viewer were set up with the old one.
+- If the web viewer stream stops connecting after the cloud machine restarts, its public IP has probably changed: Isaac Sim's livestream `publicIp` and the web viewer were set up with the old one. `bash fix_stream_ip.sh` on the cloud machine fixes it in place (see `RUNBOOK.md` step 4).
 - Known issue: both viewports flash black while the simulation is playing. Cause not found.
 - Keep backups of the scene. A binary `.usd` saved earlier became corrupted; this one is plain text so it can be diffed and repaired.
