@@ -1,0 +1,254 @@
+# dashboard_node.py -- ROS 2 node + small web server for the aerial-sentinel dashboard.
+#   Start it with run_dashboard.sh (Isaac Sim's bundled ROS 2 + OpenCV), not plain python.
+# In:  /drone/pose, /drone/camera_pose, /people/ground_truth   (drone_state_publisher.py, inside Isaac Sim)
+#      /people/detections, /people/image_annotated               (people_detector_node.py)
+#      /isaac-sim/dashboard_floorplan.json                       (written by drone_state_publisher.py)
+# Out: /people/world_positions  geometry_msgs/PoseArray, detected people on the floor (world frame), stamped like the detection
+#      http://127.0.0.1:8230/            the dashboard page (dashboard.html next to this file)
+#      http://127.0.0.1:8230/events      server-sent events, one JSON state about 5 times a second
+#      http://127.0.0.1:8230/camera.mjpg annotated camera feed (MJPEG)
+#      http://127.0.0.1:8230/floorplan.json
+# Reach it from the Mac with an SSH tunnel for port 8230.
+import bisect, collections, json, math, os, threading, time
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+import numpy as np, cv2, rclpy
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from geometry_msgs.msg import PoseStamped, PoseArray, Pose
+from sensor_msgs.msg import Image
+from vision_msgs.msg import Detection2DArray
+
+PORT = 8230
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = os.path.join(HERE, "dashboard.html")
+FLOORPLAN = "/isaac-sim/dashboard_floorplan.json"
+MERGE_RADIUS = 0.35      # m: a detection this close to an already found person is the same person
+HISTORY_SECONDS = 60.0   # sim seconds of nearest-distance history kept for the chart
+PERSON_MID_HEIGHT = 0.42 # m: point on a (half-size, ~0.85 m) person used to decide whether they are in view
+EVENT_PERIOD = 0.2       # s between /events updates
+
+
+def stamp_s(h):
+    return h.stamp.sec + h.stamp.nanosec * 1e-9
+
+
+def quat_to_R(q):
+    x, y, z, w = q.x, q.y, q.z, q.w
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+# optical frame (x right, y down, z forward) -> USD camera frame (x right, y up, looks along -z)
+OPT_TO_CAM = np.diag([1.0, -1.0, -1.0])
+
+
+class Dashboard(Node):
+    def __init__(self):
+        super().__init__("dashboard")
+        with open(FLOORPLAN) as f:
+            self.plan = json.load(f)
+        c = self.plan["camera"]
+        self.K = (c["fx"], c["fy"], c["cx"], c["cy"], c["width"], c["height"])
+        self.floor_z = self.plan.get("floor_z", 0.0)
+        self.lock = threading.Lock()
+        self.cam_hist = collections.deque(maxlen=900)      # (t, R, p) of the camera, oldest first
+        self.drone = None; self.drone_t = None; self.gt = []
+        self.detected = []; self.det_t = None; self.found = []; self.history = collections.deque()
+        self.det_wall = collections.deque()                 # wall times of recent detection messages (for the fps tile)
+        self.jpeg = None; self.jpeg_seq = 0; self.jpeg_cond = threading.Condition()
+        self.create_subscription(PoseStamped, "/drone/pose", self.on_pose, 10)
+        self.create_subscription(PoseStamped, "/drone/camera_pose", self.on_cam, 10)
+        self.create_subscription(PoseArray, "/people/ground_truth", self.on_gt, 10)
+        self.create_subscription(Detection2DArray, "/people/detections", self.on_det, 10)
+        self.create_subscription(Image, "/people/image_annotated", self.on_img, qos_profile_sensor_data)
+        self.pub_world = self.create_publisher(PoseArray, "/people/world_positions", 10)
+
+    # ---- inputs -------------------------------------------------------------------------------------------------------
+    def reset_if_rewound(self, t):
+        """Stop + Play restarts simulation time: start a fresh run (history, found people)."""
+        if self.cam_hist and t < self.cam_hist[-1][0] - 0.5:
+            self.cam_hist.clear(); self.history.clear(); self.found = []; self.detected = []; self.det_t = None
+
+    def on_pose(self, m):
+        p, q = m.pose.position, m.pose.orientation
+        yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+        with self.lock:
+            self.drone = {"x": p.x, "y": p.y, "z": p.z, "yaw": yaw}; self.drone_t = stamp_s(m.header)
+
+    def on_cam(self, m):
+        t = stamp_s(m.header)
+        R = quat_to_R(m.pose.orientation) @ OPT_TO_CAM          # optical frame -> world rotation
+        p = np.array([m.pose.position.x, m.pose.position.y, m.pose.position.z])
+        with self.lock:
+            self.reset_if_rewound(t)
+            self.cam_hist.append((t, R, p))
+
+    def on_gt(self, m):
+        with self.lock:
+            self.gt = [(q.position.x, q.position.y) for q in m.poses]
+
+    def cam_at(self, t):
+        """Camera pose closest in sim time to t (the detection is for the image taken at t)."""
+        if not self.cam_hist:
+            return None
+        ts = [h[0] for h in self.cam_hist]
+        i = bisect.bisect_left(ts, t)
+        best = min((j for j in (i - 1, i) if 0 <= j < len(ts)), key=lambda j: abs(ts[j] - t))
+        return self.cam_hist[best] if abs(ts[best] - t) < 0.25 else None
+
+    def on_det(self, m):
+        t = stamp_s(m.header)
+        with self.lock:
+            self.det_wall.append(time.time())
+            cam = self.cam_at(t)
+            if cam is None:
+                return
+            _, R, p = cam
+            now = []
+            for d in m.detections:
+                if not d.results:
+                    continue
+                q = d.results[0].pose.pose.position
+                local = np.array([q.x, q.y, q.z])
+                w = R @ local + p
+                now.append({"x": float(w[0]), "y": float(w[1]), "dist": float(np.linalg.norm(local))})
+            self.detected = now; self.det_t = t
+            for person in now:
+                self.add_found(person, t)
+            self.history.append((t, min((x["dist"] for x in now), default=None)))
+            while self.history and self.history[0][0] < t - HISTORY_SECONDS:
+                self.history.popleft()
+        out = PoseArray(); out.header = m.header; out.header.frame_id = "world"
+        for person in now:
+            pose = Pose(); pose.position.x, pose.position.y, pose.position.z = person["x"], person["y"], self.floor_z
+            pose.orientation.w = 1.0; out.poses.append(pose)
+        self.pub_world.publish(out)
+
+    def add_found(self, person, t):
+        best = min(self.found, key=lambda f: math.hypot(f["x"] - person["x"], f["y"] - person["y"]), default=None)
+        if best and math.hypot(best["x"] - person["x"], best["y"] - person["y"]) < MERGE_RADIUS:
+            n = best["n"]
+            best["x"] = (best["x"] * n + person["x"]) / (n + 1); best["y"] = (best["y"] * n + person["y"]) / (n + 1)
+            best["n"] = n + 1; best["last_t"] = t; best["closest"] = min(best["closest"], person["dist"])
+        else:
+            self.found.append({"id": len(self.found) + 1, "x": person["x"], "y": person["y"], "n": 1,
+                               "first_t": t, "last_t": t, "closest": person["dist"]})
+
+    def on_img(self, m):
+        img = np.frombuffer(m.data, np.uint8).reshape(m.height, m.width, 3)
+        ok, buf = cv2.imencode(".jpg", cv2.cvtColor(img, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 80])
+        if ok:
+            with self.jpeg_cond:
+                self.jpeg = buf.tobytes(); self.jpeg_seq += 1; self.jpeg_cond.notify_all()
+
+    # ---- derived state ------------------------------------------------------------------------------------------------
+    def footprint(self, R, p):
+        """Where the image corners hit the floor (world x, y), or None if a corner ray misses it."""
+        fx, fy, cx, cy, w, h = self.K
+        pts = []
+        for u, v in ((0, 0), (w, 0), (w, h), (0, h)):
+            d = R @ np.array([(u - cx) / fx, (v - cy) / fy, 1.0])
+            if d[2] >= -1e-6:
+                return None
+            s = (self.floor_z - p[2]) / d[2]
+            pts.append([round(float(p[0] + s * d[0]), 3), round(float(p[1] + s * d[1]), 3)])
+        return pts
+
+    def in_view(self, R, p):
+        fx, fy, cx, cy, w, h = self.K
+        n = 0
+        for gx, gy in self.gt:
+            local = R.T @ (np.array([gx, gy, self.floor_z + PERSON_MID_HEIGHT]) - p)
+            if local[2] > 0.05:
+                u = fx * local[0] / local[2] + cx; v = fy * local[1] / local[2] + cy
+                n += int(0 <= u < w and 0 <= v < h)
+        return int(n)
+
+    def snapshot(self):
+        with self.lock:
+            now = time.time()
+            while self.det_wall and self.det_wall[0] < now - 5:
+                self.det_wall.popleft()
+            cam = self.cam_hist[-1] if self.cam_hist else None
+            sim_t = cam[0] if cam else None
+            state = {
+                "sim_t": sim_t, "drone": self.drone,
+                "footprint": self.footprint(cam[1], cam[2]) if cam else None,
+                "in_view": self.in_view(cam[1], cam[2]) if cam else None,
+                "detected": [{k: round(v, 3) for k, v in d.items()} for d in self.detected],
+                "det_age": (sim_t - self.det_t) if (sim_t is not None and self.det_t is not None) else None,
+                "found": [{"id": f["id"], "x": round(f["x"], 3), "y": round(f["y"], 3), "n": f["n"],
+                           "closest": round(f["closest"], 3)} for f in self.found],
+                "detector_fps": round(len(self.det_wall) / 5.0, 1),
+                "history": [[round(t, 3), None if d is None else round(d, 3)] for t, d in self.history],
+                "gt": [[round(x, 3), round(y, 3)] for x, y in self.gt],
+            }
+        return state
+
+
+def make_handler(dash):
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *a):
+            pass
+
+        def send_body(self, body, ctype):
+            self.send_response(200); self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "no-store")
+            self.end_headers(); self.wfile.write(body)
+
+        def do_GET(self):
+            path = self.path.split("?")[0]
+            try:
+                if path in ("/", "/index.html"):
+                    with open(PAGE, "rb") as f:
+                        self.send_body(f.read(), "text/html; charset=utf-8")
+                elif path == "/floorplan.json":
+                    self.send_body(json.dumps(dash.plan).encode(), "application/json")
+                elif path == "/events":
+                    self.send_response(200); self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Cache-Control", "no-store"); self.end_headers()
+                    while True:
+                        body = json.dumps(dash.snapshot(), default=lambda o: o.item() if hasattr(o, "item") else str(o))
+                        self.wfile.write(b"data: " + body.encode() + b"\n\n"); self.wfile.flush()
+                        time.sleep(EVENT_PERIOD)
+                elif path == "/camera.mjpg":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                    self.send_header("Cache-Control", "no-store"); self.end_headers()
+                    seq = -1
+                    while True:
+                        with dash.jpeg_cond:
+                            dash.jpeg_cond.wait_for(lambda: dash.jpeg_seq != seq, timeout=5)
+                            jpg, seq = dash.jpeg, dash.jpeg_seq
+                        if jpg is None:
+                            continue
+                        self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " +
+                                         str(len(jpg)).encode() + b"\r\n\r\n" + jpg + b"\r\n"); self.wfile.flush()
+                else:
+                    self.send_error(404)
+            except (BrokenPipeError, ConnectionResetError):
+                pass                                     # browser tab closed
+
+    return Handler
+
+
+def main():
+    rclpy.init()
+    dash = Dashboard()
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), make_handler(dash))
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    dash.get_logger().info(f"dashboard on http://127.0.0.1:{PORT}/")
+    try:
+        rclpy.spin(dash)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.shutdown(); dash.destroy_node(); rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,6 +1,8 @@
 # aerial-sentinel
 
-Isaac Sim 6.0 quadrotor (Iris) with a downward-facing RealSense D455. It detects the people below it and shows their distance live: a green box and a distance label on each person, over ROS 2.
+Isaac Sim 6.0 quadrotor (Iris) with a downward-facing RealSense D455. It detects the people below it and shows their distance live: a green box and a distance label on each person, over ROS 2. A web dashboard shows a minimap of the room with the drone, its camera view and the people it has found.
+
+![Dashboard while hovering at 2.8 m](dashboard_screenshot.jpg)
 
 ![Live people detection from 2.7 m](people_detection_snapshot.png)
 
@@ -8,22 +10,32 @@ Isaac Sim 6.0 quadrotor (Iris) with a downward-facing RealSense D455. It detects
 
 | Path | What it is |
 |---|---|
-| `scene/drone_project.usd` | The scene (text-format USD, ~9 MB). Iris drone at z = 0.1 m, D455 camera mounted under the body looking straight down, Simple Room, Rubik's cube, 24 static half-size people (~0.85 m tall, 10 different characters; three stand 0.8 m from the take-off spot, the rest are spread across the room), ROS 2 camera/clock graphs. Loads NVIDIA's public asset servers for the room, cube, people and camera. |
-| `scripts/drone_keyboard_flight.py` | Keyboard flight controller for `/World/iris` (see below). |
-| `scripts/start_people_detection.py` | One-line start for live people detection (runs the three scripts below). |
-| `scripts/ros_rgb_publisher.py` | Publishes the drone camera's colour image on `/rgb` (works around a black-image bug, see Notes). |
-| `scripts/people_detector_node.py`, `scripts/run_people_detector.sh` | ROS 2 node that finds people and measures their distance, and its launcher. |
-| `scripts/people_viewer.py` | "Drone People Detection" window inside Isaac Sim showing the annotated image and distances. |
-| `scripts/check_camera_pipeline.py` | Diagnostic: attaches rgb/depth annotators to the viewport and reports whether camera data flows. |
+| `drone_project.usd` | The scene (text-format USD, ~9 MB). Iris drone at z = 0.1 m, D455 camera mounted under the body looking straight down, Simple Room, Rubik's cube, 24 static half-size people (~0.85 m tall, 10 different characters; three stand 0.8 m from the take-off spot, the rest are spread across the room), ROS 2 camera/clock graphs. Loads NVIDIA's public asset servers for the room, cube, camera and the people's textures. |
+| `people_static/` | The 10 character models as plain meshes, posed as before but with no skeleton or control rig (baked from NVIDIA's characters). The scene references them with relative paths, so keep this folder next to `drone_project.usd`. |
+| `start_people_detection.py` | One-line start for everything below: keyboard flight, people detection and the dashboard. |
+| `drone_keyboard_flight.py` | Keyboard flight controller for `/World/iris` (see below). |
+| `ros_rgb_publisher.py` | Publishes the drone camera's colour image on `/rgb` (works around a black-image bug, see Notes). |
+| `people_detector_node.py`, `run_people_detector.sh` | ROS 2 node that finds people and measures their distance, and its launcher. |
+| `people_viewer.py` | "Drone People Detection" window inside Isaac Sim showing the annotated image and distances. |
+| `drone_state_publisher.py` | Runs inside Isaac Sim: publishes the drone and camera pose and the people's true positions, and writes the room's floor plan for the dashboard. |
+| `dashboard_node.py`, `run_dashboard.sh`, `dashboard.html` | The dashboard: a ROS 2 node that places detected people on the floor and serves the web page, its launcher, and the page itself. |
+| `check_camera_pipeline.py` | Diagnostic: attaches rgb/depth annotators to the viewport and reports whether camera data flows. |
 | `isaac_mcp.py` | Small MCP server that forwards Python to a running Isaac Sim (`127.0.0.1:8226`). |
+| `ROADMAP.md` | Next steps: the lag investigation, dashboard plans and ideas, and notes on Visual SLAM. |
 
-The scripts expect to live in `/isaac-sim/` inside the Isaac Sim container.
+The scripts expect to live in `/isaac-sim/` inside the Isaac Sim container, with `drone_project.usd` and `people_static/` next to them.
+
+## Getting started
+
+1. Open `drone_project.usd` in Isaac Sim 6.0 and make sure the simulation is **stopped**.
+2. In the Script Editor:
+   ```python
+   exec(open("/isaac-sim/start_people_detection.py").read())
+   ```
+   This installs keyboard flight (only while stopped), the `/rgb` fix, the people detector, the "Drone People Detection" window and the dashboard. Run it again at any time to restart them.
+3. Press **Play**, click once in the viewport, then hold **I** to lift off.
 
 ## Flying the drone
-
-1. Open `scene/drone_project.usd` in Isaac Sim 6.0 and make sure the simulation is **stopped**.
-2. In the Script Editor: `exec(open("/isaac-sim/drone_keyboard_flight.py").read())`
-3. Press **Play**, click once in the viewport, then hold **I** to lift off.
 
 | Key | Action |
 |---|---|
@@ -35,13 +47,7 @@ Other code can fly it with `drone_ctl["command"](vx, vy, vz, yaw_rate)`.
 
 ## People detection
 
-After loading the flight script, run in the Script Editor:
-
-```python
-exec(open("/isaac-sim/start_people_detection.py").read())
-```
-
-Press **Play** and climb. The "Drone People Detection" window shows the camera image with a green box and distance on each person. At ~2.7 m the camera sees about 5 × 3.5 m of floor; lower down the people are easier to detect but fewer fit in view. If you close the window, `people_viewer["window"].visible = True` brings it back.
+After running the start script, press **Play** and climb. The "Drone People Detection" window shows the camera image with a green box and distance on each person. At ~2.7 m the camera sees about 5 × 3.5 m of floor; lower down the people are easier to detect but fewer fit in view. If you close the window, `people_viewer["window"].visible = True` brings it back.
 
 How it works:
 
@@ -59,12 +65,28 @@ Checked against Isaac Sim's ground-truth segmentation while hovering at 2.7 m ov
 
 (With the earlier full-size people, all three were detected in every frame over the middle of the room with errors under 3 cm.)
 
+## Dashboard
+
+A web page with live tiles (people in view, detected now, found so far, drone height, detector rate), a minimap (walls, table, take-off spot, the drone and its heading, the floor area the camera sees, detected people labelled with their distance, people found earlier), the annotated camera feed, and a chart of the distance to the nearest detected person.
+
+The start script runs it. It serves `http://127.0.0.1:8230/` on the machine running Isaac Sim; from a laptop, tunnel that port and open http://localhost:8230:
+
+```bash
+ssh -N -L 8230:127.0.0.1:8230 <user>@<host>
+```
+
+How it works: `drone_state_publisher.py` (inside Isaac Sim) publishes the drone pose (`/drone/pose`), the camera pose (`/drone/camera_pose`) and where the people really are (`/people/ground_truth`), all stamped with simulation time. `dashboard_node.py` matches each detection to the camera pose at the same moment, turns the camera-frame point into a floor position (`/people/world_positions`, within 4–8 cm of the true positions in testing), merges repeat sightings into "found" people, and streams the state to the page as server-sent events, with the camera as an MJPEG stream. Nothing extra is installed: it uses Isaac Sim's bundled Python, ROS 2 and OpenCV.
+
+Known rough edges: the camera feed is rotated 90° relative to the minimap (the camera is mounted sideways); the nearest-distance line is jagged when the detector drops people between frames; one person can occasionally be counted twice in "found so far".
+
 ## Notes
 
 - Stage timeline must be 60 Hz, 0 to 3600 s, not looping.
 - The RealSense assembly must stay a non-rigid-body (`rigidBodyEnabled = False`), or the drone cannot fly.
 - All four D455 cameras use exposure f/5, 1/50 s, responsivity 1.10; at 1/1/1 they render pure white.
 - In Isaac Sim 6.0 the graph's built-in `/rgb` publisher sends all-black images (its RGBA-to-RGB conversion step outputs zeros; depth is unaffected). `ros_rgb_publisher.py` disables it and publishes the colour image itself.
-- Playback runs at about 15 fps, so the simulation moves slower than real time.
+- Playback runs at about 8–10 fps with everything running (each frame advances the simulation 1/60 s, so it moves at about 1/6 of real time). The detector is the biggest single cost while flying over people; measurements are in `ROADMAP.md`.
+- The people were turned into plain meshes (no skeleton) on 2026-11-06. They look the same and can still be moved by changing their position, but they cannot play walking animations.
+- If the web viewer stream stops connecting after the cloud machine restarts, its public IP has probably changed: Isaac Sim's livestream `publicIp` and the web viewer were set up with the old one.
 - Known issue: both viewports flash black while the simulation is playing. Cause not found.
 - Keep backups of the scene. A binary `.usd` saved earlier became corrupted; this one is plain text so it can be diffed and repaired.

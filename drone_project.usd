@@ -1804,7 +1804,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_construction_01_new/male_adult_construction_01_new.usd@
+                references = @./people_static/male_adult_construction_01_new.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -1818,7 +1818,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/female_adult_police_01_new/female_adult_police_01_new.usd@
+                references = @./people_static/female_adult_police_01_new.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -1832,7 +1832,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/F_Medical_01/F_Medical_01.usd@
+                references = @./people_static/F_Medical_01.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -1846,7 +1846,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/F_Business_02/F_Business_02.usd@
+                references = @./people_static/F_Business_02.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -1860,7 +1860,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/F_Medical_01/F_Medical_01.usd@
+                references = @./people_static/F_Medical_01.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -1874,7 +1874,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/M_Medical_01/M_Medical_01.usd@
+                references = @./people_static/M_Medical_01.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -1888,7 +1888,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/female_adult_police_01_new/female_adult_police_01_new.usd@
+                references = @./people_static/female_adult_police_01_new.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -1902,7 +1902,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/female_adult_police_02/female_adult_police_02.usd@
+                references = @./people_static/female_adult_police_02.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -1916,7 +1916,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/female_adult_police_03_new/female_adult_police_03_new.usd@
+                references = @./people_static/female_adult_police_03_new.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -1930,7 +1930,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_construction_01_new/male_adult_construction_01_new.usd@
+                references = @./people_static/male_adult_construction_01_new.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -1944,7 +1944,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_construction_03/male_adult_construction_03.usd@
+                references = @./people_static/male_adult_construction_03.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -1958,7 +1958,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_construction_05_new/male_adult_construction_05_new.usd@
+                references = @./people_static/male_adult_construction_05_new.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -1972,7 +1972,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_police_04/male_adult_police_04.usd@
+                references = @./people_static/male_adult_police_04.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -1986,7 +1986,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/F_Business_02/F_Business_02.usd@
+                references = @./people_static/F_Business_02.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -2000,7 +2000,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/F_Medical_01/F_Medical_01.usd@
+                references = @./people_static/F_Medical_01.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -2014,7 +2014,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/M_Medical_01/M_Medical_01.usd@
+                references = @./people_static/M_Medical_01.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -2028,7 +2028,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/female_adult_police_01_new/female_adult_police_01_new.usd@
+                references = @./people_static/female_adult_police_01_new.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -2042,7 +2042,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/female_adult_police_02/female_adult_police_02.usd@
+                references = @./people_static/female_adult_police_02.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -2056,7 +2056,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/female_adult_police_03_new/female_adult_police_03_new.usd@
+                references = @./people_static/female_adult_police_03_new.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -2070,7 +2070,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_construction_01_new/male_adult_construction_01_new.usd@
+                references = @./people_static/male_adult_construction_01_new.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -2084,7 +2084,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_construction_03/male_adult_construction_03.usd@
+                references = @./people_static/male_adult_construction_03.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -2098,7 +2098,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_construction_05_new/male_adult_construction_05_new.usd@
+                references = @./people_static/male_adult_construction_05_new.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -2112,7 +2112,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/male_adult_police_04/male_adult_police_04.usd@
+                references = @./people_static/male_adult_police_04.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
@@ -2126,7 +2126,7 @@ def Xform "World"
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
 
             def Xform "Character" (
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.0/Isaac/People/Characters/F_Business_02/F_Business_02.usd@
+                references = @./people_static/F_Business_02.usd@
             )
             {
                 double3 xformOp:scale = (0.5, 0.5, 0.5)
