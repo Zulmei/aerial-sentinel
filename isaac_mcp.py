@@ -4,7 +4,9 @@ Isaac Sim must have the `isaacsim.code_editor.python_server` extension enabled
 (Window > Extensions). It listens on 127.0.0.1:8226 by default.
 
 Run it where that port is reachable. From a laptop, tunnel the port first:
-    ssh -L 8226:127.0.0.1:8226 <user>@<brev-host>      (untested with Brev)
+    ssh -L 8226:127.0.0.1:8226 <user>@<host>
+  On Brev (after `brev login` and `brev refresh` on the laptop), the gateway entry works:
+    ssh -F ~/.brev/ssh_config -o ControlMaster=no -N -L 8226:127.0.0.1:8226 <brev-instance>
 
 Install:  python3 -m pip install "mcp[cli]<2"     (this script uses the mcp v1 API)
 Run:      python isaac_mcp.py            (stdio transport, started by the MCP client)

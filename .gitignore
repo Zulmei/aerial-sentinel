@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.DS_Store
+# local backup archives (the scene and people meshes are committed under scene/)
+*.tgz
