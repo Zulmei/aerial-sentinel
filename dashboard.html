@@ -12,7 +12,7 @@
     --grid: #ecebe7; --wall: #b9b8b1; --floor: #f7f6f3; --table: #dedcd5;
     --series-1: #2a78d6; --footprint: rgba(42, 120, 214, 0.14); --footprint-edge: rgba(42, 120, 214, 0.55);
     --near: #184f95; --mid: #2a78d6; --far: #86b6ef; --found: #8a8984; --drone: #0b0b0b;
-    --ok: #008300; --warn: #c98500;
+    --ok: #008300; --warn: #c98500; --gt: rgba(82, 81, 78, 0.45); --miss: #d4560b;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
@@ -22,7 +22,7 @@
       --grid: #262624; --wall: #5a5955; --floor: #1f1f1d; --table: #34332f;
       --series-1: #3987e5; --footprint: rgba(57, 135, 229, 0.18); --footprint-edge: rgba(57, 135, 229, 0.7);
       --near: #cde2fb; --mid: #6da7ec; --far: #2a78d6; --found: #8d8c86; --drone: #f0efec;
-      --ok: #3fb950; --warn: #e3a008;
+      --ok: #3fb950; --warn: #e3a008; --gt: rgba(195, 194, 183, 0.4); --miss: #f0883e;
     }
   }
   :root[data-theme="dark"] {
@@ -32,7 +32,7 @@
     --grid: #262624; --wall: #5a5955; --floor: #1f1f1d; --table: #34332f;
     --series-1: #3987e5; --footprint: rgba(57, 135, 229, 0.18); --footprint-edge: rgba(57, 135, 229, 0.7);
     --near: #cde2fb; --mid: #6da7ec; --far: #2a78d6; --found: #8d8c86; --drone: #f0efec;
-    --ok: #3fb950; --warn: #e3a008;
+    --ok: #3fb950; --warn: #e3a008; --gt: rgba(195, 194, 183, 0.4); --miss: #f0883e;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--page); color: var(--text-primary);
@@ -67,10 +67,17 @@
          border-radius: 6px; padding: 6px 8px; font-size: 12px; color: var(--text-primary); white-space: nowrap;
          box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; z-index: 2; }
   .tip .k { color: var(--text-secondary); }
+  .acc { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  .acc .value { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .acc .label { color: var(--text-secondary); font-size: 12px; }
+  .acc .unit { font-size: 13px; color: var(--text-secondary); font-weight: 400; margin-left: 2px; }
+  .acc .sub { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .note { color: var(--text-muted); font-size: 12px; margin-top: 10px; }
   .people-list { margin-top: 10px; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
   @media (max-width: 900px) {
     .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .row { grid-template-columns: 1fr; }
+    .acc { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 </style>
 </head>
@@ -101,6 +108,8 @@
         <span><span class="sw" style="background:var(--near)"></span>detected, near</span>
         <span><span class="sw" style="background:var(--far)"></span>detected, far</span>
         <span><span class="sw" style="border:2px solid var(--found)"></span>found earlier</span>
+        <span><span class="sw" style="background:var(--gt);border-radius:2px;width:8px;height:8px"></span>true position</span>
+        <span><span class="sw" style="border:2px solid var(--miss)"></span>missed: in view, not detected</span>
         <span><span class="sw" style="background:var(--footprint);border:1px solid var(--footprint-edge);border-radius:2px"></span>camera view</span>
       </div>
     </div>
@@ -112,6 +121,18 @@
       </div>
       <div class="people-list" id="people-list"></div>
     </div>
+  </section>
+
+  <section class="panel">
+    <h2>Detection accuracy this run, compared with where the people really are</h2>
+    <div class="acc">
+      <div><div class="label">Detection rate</div><div class="value" id="a-rate">–</div><div class="sub" id="a-rate-sub">people in view that were detected</div></div>
+      <div><div class="label">People found</div><div class="value" id="a-people">–</div><div class="sub">of the people seen this run</div></div>
+      <div><div class="label">Position error</div><div class="value"><span id="a-err">–</span><span class="unit">cm</span></div><div class="sub" id="a-err-sub">average, on the floor plan</div></div>
+      <div><div class="label">False detections</div><div class="value" id="a-false">–</div><div class="sub" id="a-false-sub">per image</div></div>
+      <div><div class="label">Missed right now</div><div class="value" id="a-miss">–</div><div class="sub">orange rings on the minimap</div></div>
+    </div>
+    <div class="note">Every detector image is compared with the simulation's true positions. A detection within 40 cm of a person counts as finding them. People cut off by the image edge are left out. Resets on Stop + Play.</div>
   </section>
 
   <section class="panel">
@@ -165,6 +186,12 @@ function drawMap() {
     ctx.closePath(); ctx.fillStyle = css("--footprint"); ctx.fill(); ctx.strokeStyle = css("--footprint-edge"); ctx.lineWidth = 1; ctx.stroke();
   }
   const surf = css("--surface-1");
+  (state.gt || []).forEach(([gx, gy], i) => {                          // true positions: small faint square
+    const st = (state.gt_status || [])[i], px = X(gx), py = Y(gy);
+    ctx.fillStyle = css("--gt"); ctx.fillRect(px - 3, py - 3, 6, 6);
+    if (st === "miss") { ctx.beginPath(); ctx.arc(px, py, 8, 0, 2 * Math.PI); ctx.lineWidth = 2; ctx.strokeStyle = css("--miss"); ctx.stroke(); }
+    mapHits.push({ x: px, y: py, html: `<b>True position</b><br>${st === "miss" ? '<span style="color:var(--miss)">in view, not detected</span>' : st === "hit" ? "in view, detected" : "not in view"}<br><span class="k">at</span> (${gx.toFixed(2)}, ${gy.toFixed(2)})` });
+  });
   for (const f of state.found) {                                      // found earlier: hollow ring
     ctx.beginPath(); ctx.arc(X(f.x), Y(f.y), 5, 0, 2 * Math.PI);
     ctx.lineWidth = 2; ctx.strokeStyle = css("--found"); ctx.stroke();
@@ -263,6 +290,18 @@ function render() {
   $("t-height").textContent = state.drone ? state.drone.z.toFixed(2) : "–";
   $("t-fps").textContent = state.detector_fps.toFixed(1);
   $("simtime").textContent = state.sim_t != null ? `sim time ${state.sim_t.toFixed(1)} s` : "sim time –";
+  const a = state.accuracy;
+  if (a) {
+    const pct = v => v == null ? "–" : Math.round(v * 100) + "%", cm = v => v == null ? "–" : (v * 100).toFixed(1);
+    $("a-rate").textContent = pct(a.rate);
+    $("a-rate-sub").textContent = a.in_view ? `${a.hits} of ${a.in_view} sightings in ${a.frames} images` : "people in view that were detected";
+    $("a-people").textContent = a.people_seen ? `${a.people_found} / ${a.people_seen}` : "–";
+    $("a-err").textContent = cm(a.err_mean);
+    $("a-err-sub").textContent = a.err_mean == null ? "average, on the floor plan" : `average · 90% under ${cm(a.err_p90)} · max ${cm(a.err_max)}`;
+    $("a-false").textContent = a.false_per_frame == null ? "–" : a.false_per_frame.toFixed(2);
+    $("a-false-sub").textContent = a.frames ? `per image · ${a.false} in total` : "per image";
+    $("a-miss").textContent = (state.gt_status || []).filter(x => x === "miss").length;
+  }
   $("people-list").textContent = state.detected.length
     ? "In view: " + state.detected.map((d, i) => `#${i + 1} ${d.dist.toFixed(2)} m`).join(" · ") : "Nobody detected in the current image";
 }

@@ -5,7 +5,8 @@
 #      /isaac-sim/dashboard_floorplan.json                       (written by drone_state_publisher.py)
 # Out: /people/world_positions  geometry_msgs/PoseArray, detected people on the floor (world frame), stamped like the detection
 #      http://127.0.0.1:8230/            the dashboard page (dashboard.html next to this file)
-#      http://127.0.0.1:8230/events      server-sent events, one JSON state about 5 times a second
+#      http://127.0.0.1:8230/events      server-sent events, one JSON state about 5 times a second, including
+#                                        ground truth per person (gt, gt_status) and the run's detection accuracy
 #      http://127.0.0.1:8230/camera.mjpg annotated camera feed (MJPEG)
 #      http://127.0.0.1:8230/floorplan.json
 # Reach it from the Mac with an SSH tunnel for port 8230.
@@ -26,6 +27,9 @@ MERGE_RADIUS = 0.35      # m: a detection this close to an already found person 
 HISTORY_SECONDS = 60.0   # sim seconds of nearest-distance history kept for the chart
 PERSON_MID_HEIGHT = 0.42 # m: point on a (half-size, ~0.85 m) person used to decide whether they are in view
 EVENT_PERIOD = 0.2       # s between /events updates
+MATCH_RADIUS = 0.4       # m: a detection this close (on the floor plan) to a true person counts as finding them
+EDGE_MARGIN_PX = 20      # accuracy only counts people whose middle is at least this far inside the image edge
+                         # (someone cut off by the edge is not a fair miss)
 
 
 def stamp_s(h):
@@ -57,6 +61,7 @@ class Dashboard(Node):
         self.detected = []; self.det_t = None; self.found = []; self.history = collections.deque()
         self.det_wall = collections.deque()                 # wall times of recent detection messages (for the fps tile)
         self.jpeg = None; self.jpeg_seq = 0; self.jpeg_cond = threading.Condition()
+        self.reset_accuracy()
         self.create_subscription(PoseStamped, "/drone/pose", self.on_pose, 10)
         self.create_subscription(PoseStamped, "/drone/camera_pose", self.on_cam, 10)
         self.create_subscription(PoseArray, "/people/ground_truth", self.on_gt, 10)
@@ -69,6 +74,13 @@ class Dashboard(Node):
         """Stop + Play restarts simulation time: start a fresh run (history, found people)."""
         if self.cam_hist and t < self.cam_hist[-1][0] - 0.5:
             self.cam_hist.clear(); self.history.clear(); self.found = []; self.detected = []; self.det_t = None
+            self.reset_accuracy()
+
+    def reset_accuracy(self):
+        """Running comparison of the detections with the simulation's ground truth, for the current run."""
+        self.acc = {"frames": 0, "in_view": 0, "hits": 0, "false": 0, "errors": [],
+                    "seen": set(), "found": set()}          # indices into gt: ever fairly in view / ever detected
+        self.gt_status = {}                                 # gt index -> "hit" | "miss" for the newest detection frame
 
     def on_pose(self, m):
         p, q = m.pose.position, m.pose.orientation
@@ -114,6 +126,7 @@ class Dashboard(Node):
                 w = R @ local + p
                 now.append({"x": float(w[0]), "y": float(w[1]), "dist": float(np.linalg.norm(local))})
             self.detected = now; self.det_t = t
+            self.score_frame(R, p, now)
             for person in now:
                 self.add_found(person, t)
             self.history.append((t, min((x["dist"] for x in now), default=None)))
@@ -124,6 +137,28 @@ class Dashboard(Node):
             pose = Pose(); pose.position.x, pose.position.y, pose.position.z = person["x"], person["y"], self.floor_z
             pose.orientation.w = 1.0; out.poses.append(pose)
         self.pub_world.publish(out)
+
+    def score_frame(self, R, p, now):
+        """Match this frame's detections to the true people fairly in view (greedy, nearest pair first)."""
+        view = self.visible(R, p, EDGE_MARGIN_PX)
+        pairs = sorted((math.hypot(self.gt[g][0] - d["x"], self.gt[g][1] - d["y"]), g, i)
+                       for g in view for i, d in enumerate(now))
+        used_g, used_d, status = set(), set(), {}
+        for e, g, i in pairs:
+            if e > MATCH_RADIUS:
+                break
+            if g in used_g or i in used_d:
+                continue
+            used_g.add(g); used_d.add(i); status[g] = "hit"; self.acc["errors"].append(e)
+        for g in view:
+            status.setdefault(g, "miss")
+        a = self.acc
+        a["frames"] += 1; a["in_view"] += len(view); a["hits"] += len(used_g)
+        # detections near a person outside the fair view (cut off by the edge) are neither hits nor false
+        a["false"] += sum(1 for i, d in enumerate(now) if i not in used_d and not any(
+            math.hypot(gx - d["x"], gy - d["y"]) <= MATCH_RADIUS for gx, gy in self.gt))
+        a["seen"].update(view); a["found"].update(used_g)
+        self.gt_status = status
 
     def add_found(self, person, t):
         best = min(self.found, key=lambda f: math.hypot(f["x"] - person["x"], f["y"] - person["y"]), default=None)
@@ -155,15 +190,29 @@ class Dashboard(Node):
             pts.append([round(float(p[0] + s * d[0]), 3), round(float(p[1] + s * d[1]), 3)])
         return pts
 
-    def in_view(self, R, p):
+    def visible(self, R, p, margin=0):
+        """Indices of the true people whose middle projects inside the image (shrunk by margin px)."""
         fx, fy, cx, cy, w, h = self.K
-        n = 0
-        for gx, gy in self.gt:
+        out = []
+        for g, (gx, gy) in enumerate(self.gt):
             local = R.T @ (np.array([gx, gy, self.floor_z + PERSON_MID_HEIGHT]) - p)
             if local[2] > 0.05:
                 u = fx * local[0] / local[2] + cx; v = fy * local[1] / local[2] + cy
-                n += int(0 <= u < w and 0 <= v < h)
-        return int(n)
+                if margin <= u < w - margin and margin <= v < h - margin:
+                    out.append(g)
+        return out
+
+    def in_view(self, R, p):
+        return len(self.visible(R, p))
+
+    def accuracy(self):
+        a = self.acc; e = a["errors"]
+        return {"frames": a["frames"], "in_view": a["in_view"], "hits": a["hits"], "false": a["false"],
+                "rate": a["hits"] / a["in_view"] if a["in_view"] else None,
+                "false_per_frame": a["false"] / a["frames"] if a["frames"] else None,
+                "err_mean": float(np.mean(e)) if e else None, "err_p90": float(np.percentile(e, 90)) if e else None,
+                "err_max": float(max(e)) if e else None,
+                "people_seen": len(a["seen"]), "people_found": len(a["found"] & a["seen"])}
 
     def snapshot(self):
         with self.lock:
@@ -183,6 +232,9 @@ class Dashboard(Node):
                 "detector_fps": round(len(self.det_wall) / 5.0, 1),
                 "history": [[round(t, 3), None if d is None else round(d, 3)] for t, d in self.history],
                 "gt": [[round(x, 3), round(y, 3)] for x, y in self.gt],
+                "gt_status": [self.gt_status.get(g, "") if self.det_t is not None and sim_t is not None
+                              and sim_t - self.det_t < 2 else "" for g in range(len(self.gt))],
+                "accuracy": self.accuracy(),
             }
         return state
 
