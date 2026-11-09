@@ -64,6 +64,8 @@ Files (at the top of the repo, copied to `/isaac-sim/`; started by `start_people
 
 Ground truth and accuracy (2026-11-09): the minimap shows every person's true position as a faint square and rings the ones in view but not detected in orange; an accuracy panel compares every detector image with the true positions for the current run (detection rate, people found of those seen, position error on the floor plan, false detections per image, missed right now). A detection within 40 cm of a person counts as finding them; people whose middle is within 20 px of the image edge are left out. Position error rather than distance error, because the ground truth is a floor position and the detector's distance is to the top of the person. First readings, hovering at ~3.2 m over the room centre: 30% detection rate, 14 cm mean position error, no false detections. The low rate is mostly the T-pose of the static people: seen from above, Faster R-CNN labels many of them bird or kite (checked 2026-11-09).
 
+Flight trail and coverage (2026-11-09): the minimap draws the drone's path over the last 90 s of sim time, fading with age, and shades the floor the detector has looked at, darker where it has looked more often (10 cm grid, walls left out). The header shows the share of floor seen and how many people stand on seen floor, so "never flown over" and "flown over but missed" can be told apart. Images taken with the camera more than 15° off straight down don't count. From ~3.3 m one straight-down image covers about 6.6 × 4.2 m, roughly 40% of the room, so one pass across the middle already reaches about 65%.
+
 Known rough edges: the camera feed is rotated 90° relative to the minimap (the camera is mounted sideways); the nearest-distance line is jagged when the detector drops people between frames; "found so far" can count one person twice when early detections during a climb are off by more than 0.35 m.
 
 - **Minimap** — room floor plan from above, the drone icon with its heading and a shaded camera footprint, detected people as dots coloured by distance and labelled with it
@@ -75,8 +77,8 @@ Known rough edges: the camera feed is rotated 90° relative to the minimap (the 
 
 Minimap
 - ~~Ground-truth overlay: where the people really are (faint outlines), so missed people stand out~~ (done 2026-11-09)
-- Flight trail that fades over time
-- Coverage heatmap of floor the camera has already seen (search-and-rescue style sweep)
+- ~~Flight trail that fades over time~~ (done 2026-11-09)
+- ~~Coverage heatmap of floor the camera has already seen (search-and-rescue style sweep)~~ (done 2026-11-09)
 
 Camera
 - Depth view as a colour image (near = warm, far = cool)

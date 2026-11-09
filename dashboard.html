@@ -13,6 +13,7 @@
     --series-1: #2a78d6; --footprint: rgba(42, 120, 214, 0.14); --footprint-edge: rgba(42, 120, 214, 0.55);
     --near: #184f95; --mid: #2a78d6; --far: #86b6ef; --found: #8a8984; --drone: #0b0b0b;
     --ok: #008300; --warn: #c98500; --gt: rgba(82, 81, 78, 0.45); --miss: #d4560b;
+    --seen-rgb: 30, 140, 90; --trail: #52514e;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
@@ -23,6 +24,7 @@
       --series-1: #3987e5; --footprint: rgba(57, 135, 229, 0.18); --footprint-edge: rgba(57, 135, 229, 0.7);
       --near: #cde2fb; --mid: #6da7ec; --far: #2a78d6; --found: #8d8c86; --drone: #f0efec;
       --ok: #3fb950; --warn: #e3a008; --gt: rgba(195, 194, 183, 0.4); --miss: #f0883e;
+      --seen-rgb: 63, 185, 120; --trail: #c3c2b7;
     }
   }
   :root[data-theme="dark"] {
@@ -33,6 +35,7 @@
     --series-1: #3987e5; --footprint: rgba(57, 135, 229, 0.18); --footprint-edge: rgba(57, 135, 229, 0.7);
     --near: #cde2fb; --mid: #6da7ec; --far: #2a78d6; --found: #8d8c86; --drone: #f0efec;
     --ok: #3fb950; --warn: #e3a008; --gt: rgba(195, 194, 183, 0.4); --miss: #f0883e;
+    --seen-rgb: 63, 185, 120; --trail: #c3c2b7;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--page); color: var(--text-primary);
@@ -53,6 +56,10 @@
   .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
   .panel { padding: 12px 14px; position: relative; min-width: 0; }
   .panel h2 { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: var(--text-secondary); }
+  .panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+  .panel-head h2 { margin: 0; }
+  .panel-head .stat { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .panel-head .stat b { color: var(--text-primary); font-weight: 600; }
   canvas { display: block; width: 100%; }
   #map { aspect-ratio: 1.08; }
   #chart { height: 200px; }
@@ -101,7 +108,7 @@
 
   <section class="row">
     <div class="panel">
-      <h2>Minimap</h2>
+      <div class="panel-head"><h2>Minimap</h2><span class="stat" id="cover-stat"></span></div>
       <canvas id="map"></canvas>
       <div class="tip" id="map-tip"></div>
       <div class="legend">
@@ -111,6 +118,8 @@
         <span><span class="sw" style="background:var(--gt);border-radius:2px;width:8px;height:8px"></span>true position</span>
         <span><span class="sw" style="border:2px solid var(--miss)"></span>missed: in view, not detected</span>
         <span><span class="sw" style="background:var(--footprint);border:1px solid var(--footprint-edge);border-radius:2px"></span>camera view</span>
+        <span><span class="sw" style="background:rgba(var(--seen-rgb),0.35);border-radius:2px"></span>floor seen (darker = seen more often)</span>
+        <span><span class="sw" style="width:14px;height:2px;border-radius:1px;background:var(--trail)"></span>flight trail</span>
       </div>
     </div>
     <div class="panel">
@@ -155,6 +164,39 @@ function fit(canvas) {                       // crisp canvas at any devicePixelR
   return { ctx, w: r.width, h: r.height };
 }
 
+// ---------- coverage grid + flight trail ----------
+const coverCanvas = document.createElement("canvas");
+let coverKey = "";
+function drawCoverage(ctx, X, Y, s) {
+  const c = state.coverage; if (!c) return;
+  const key = c.counts + css("--seen-rgb");
+  if (key !== coverKey) {                                             // rebuild the cell image only when it changed
+    coverKey = key; coverCanvas.width = c.w; coverCanvas.height = c.h;
+    const raw = atob(c.counts), img = coverCanvas.getContext("2d").createImageData(c.w, c.h);
+    const [r, g, b] = css("--seen-rgb").split(",").map(Number), top = Math.log1p(40);
+    for (let j = 0; j < c.h; j++) for (let i = 0; i < c.w; i++) {
+      const n = raw.charCodeAt(j * c.w + i); if (!n) continue;
+      const k = ((c.h - 1 - j) * c.w + i) * 4;                         // grid row 0 is the lowest y: flip for the screen
+      img.data[k] = r; img.data[k + 1] = g; img.data[k + 2] = b;
+      img.data[k + 3] = Math.round(255 * (0.12 + 0.33 * Math.min(1, Math.log1p(n) / top)));
+    }
+    coverCanvas.getContext("2d").putImageData(img, 0, 0);
+  }
+  ctx.save(); ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(coverCanvas, X(c.x0), Y(c.y0 + c.h * c.res), c.w * c.res * s, c.h * c.res * s);
+  ctx.restore();
+}
+function drawTrail(ctx, X, Y) {
+  const tr = state.trail; if (!tr || tr.length < 2) return;
+  const now = tr[tr.length - 1][0];
+  ctx.save(); ctx.strokeStyle = css("--trail"); ctx.lineWidth = 2; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (let i = 1; i < tr.length; i++) {                                // older segments fade out
+    ctx.globalAlpha = Math.max(0.06, 0.85 * (1 - (now - tr[i][0]) / 90));
+    ctx.beginPath(); ctx.moveTo(X(tr[i - 1][1]), Y(tr[i - 1][2])); ctx.lineTo(X(tr[i][1]), Y(tr[i][2])); ctx.stroke();
+  }
+  ctx.restore();
+}
+
 // ---------- minimap ----------
 const map = document.getElementById("map"), mapTip = document.getElementById("map-tip");
 let mapXf = null, mapHits = [];
@@ -181,6 +223,9 @@ function drawMap() {
   ctx.fillStyle = css("--text-muted"); ctx.font = "11px system-ui"; ctx.fillText("H", X(tx) - 3.5, Y(ty) + 4);
   mapHits = [];
   if (!state) return;
+  drawCoverage(ctx, X, Y, s);
+  if (plan.table) { const [a, b, c, d] = plan.table; ctx.strokeStyle = css("--wall"); ctx.lineWidth = 1; ctx.strokeRect(X(a), Y(d), s * (c - a), s * (d - b)); }
+  drawTrail(ctx, X, Y);
   if (state.footprint) {
     ctx.beginPath(); state.footprint.forEach(([px, py], i) => i ? ctx.lineTo(X(px), Y(py)) : ctx.moveTo(X(px), Y(py)));
     ctx.closePath(); ctx.fillStyle = css("--footprint"); ctx.fill(); ctx.strokeStyle = css("--footprint-edge"); ctx.lineWidth = 1; ctx.stroke();
@@ -290,6 +335,8 @@ function render() {
   $("t-height").textContent = state.drone ? state.drone.z.toFixed(2) : "–";
   $("t-fps").textContent = state.detector_fps.toFixed(1);
   $("simtime").textContent = state.sim_t != null ? `sim time ${state.sim_t.toFixed(1)} s` : "sim time –";
+  const cv = state.coverage;
+  $("cover-stat").innerHTML = cv ? `floor seen <b>${Math.round(cv.seen_frac * 100)}%</b> · <b>${cv.people_under}</b> of ${cv.people_total} people stand on seen floor` : "";
   const a = state.accuracy;
   if (a) {
     const pct = v => v == null ? "–" : Math.round(v * 100) + "%", cm = v => v == null ? "–" : (v * 100).toFixed(1);
