@@ -62,6 +62,8 @@ Files (at the top of the repo, copied to `/isaac-sim/`; started by `start_people
 - `dashboard_node.py` + `run_dashboard.sh` (separate process, bundled ROS 2): floor positions of detected people (`/people/world_positions`, checked against the true positions: 4–8 cm off), serves `dashboard.html`, live state as server-sent events and the annotated camera as MJPEG on `127.0.0.1:8230`
 - Open on the Mac: `ssh -F ~/.brev/ssh_config -o ControlMaster=no -N -L 8230:127.0.0.1:8230 <brev-instance>`, then http://localhost:8230
 
+Ground truth and accuracy (2026-11-09): the minimap shows every person's true position as a faint square and rings the ones in view but not detected in orange; an accuracy panel compares every detector image with the true positions for the current run (detection rate, people found of those seen, position error on the floor plan, false detections per image, missed right now). A detection within 40 cm of a person counts as finding them; people whose middle is within 20 px of the image edge are left out. Position error rather than distance error, because the ground truth is a floor position and the detector's distance is to the top of the person. First readings, hovering at ~3.2 m over the room centre: 30% detection rate, 14 cm mean position error, no false detections. The low rate is mostly the T-pose of the static people: seen from above, Faster R-CNN labels many of them bird or kite (checked 2026-11-09).
+
 Known rough edges: the camera feed is rotated 90° relative to the minimap (the camera is mounted sideways); the nearest-distance line is jagged when the detector drops people between frames; "found so far" can count one person twice when early detections during a climb are off by more than 0.35 m.
 
 - **Minimap** — room floor plan from above, the drone icon with its heading and a shaded camera footprint, detected people as dots coloured by distance and labelled with it
@@ -72,7 +74,7 @@ Known rough edges: the camera feed is rotated 90° relative to the minimap (the 
 ### Later ideas
 
 Minimap
-- Ground-truth overlay: where the people really are (faint outlines), so missed people stand out
+- ~~Ground-truth overlay: where the people really are (faint outlines), so missed people stand out~~ (done 2026-11-09)
 - Flight trail that fades over time
 - Coverage heatmap of floor the camera has already seen (search-and-rescue style sweep)
 
@@ -81,7 +83,7 @@ Camera
 - Click a person on the minimap to highlight their box in the feed, and the reverse
 
 Numbers and charts
-- Detection accuracy panel: every frame compared with the simulation's ground truth (running detection rate and distance error)
+- ~~Detection accuracy panel: every frame compared with the simulation's ground truth (running detection rate and distance error)~~ (done 2026-11-09, position error instead of distance error)
 - Speed and height chart
 
 Event log
