@@ -5,7 +5,8 @@
 # 2. run_people_detector.sh: starts the ROS 2 detector in the background (log: /isaac-sim/people_detector.log)
 # 3. people_viewer.py: opens the "Drone People Detection" window
 # 4. drone_state_publisher.py: drone/camera pose + true people positions for the dashboard, writes the floor plan
-# 5. run_dashboard.sh: dashboard web page on http://127.0.0.1:8230/ (log: /isaac-sim/dashboard.log); tunnel 8230 to the Mac
+# 5. drone_autopilot.py: take off / land / go to a point / sweep the room, commanded from the dashboard
+# 6. run_dashboard.sh: dashboard web page on http://127.0.0.1:8230/ (log: /isaac-sim/dashboard.log); tunnel 8230 to the Mac
 # Run it again at any time; it restarts each part. Stop the detector with people_detector_proc.terminate().
 import os, signal, subprocess
 import omni.timeline
@@ -26,6 +27,7 @@ people_detector_proc = subprocess.Popen(["bash", "/isaac-sim/run_people_detector
 exec(open("/isaac-sim/people_viewer.py").read())
 
 exec(open("/isaac-sim/drone_state_publisher.py").read())      # writes the floor plan the dashboard reads at start
+exec(open("/isaac-sim/drone_autopilot.py").read())            # needs drone_ctl and the floor plan
 if "dashboard_proc" in globals() and dashboard_proc.poll() is None:
     os.killpg(dashboard_proc.pid, signal.SIGINT)
     dashboard_proc.wait(timeout=20)
@@ -33,4 +35,4 @@ dashboard_proc = subprocess.Popen(["bash", "/isaac-sim/run_dashboard.sh"], start
                                   stdout=open("/isaac-sim/dashboard.log", "w"), stderr=subprocess.STDOUT)
 print("dashboard started on http://127.0.0.1:8230/ (tunnel port 8230 to open it on the Mac)")
 print("people detection started: press Play, click the viewport, and fly up with I (~2.5-3 m) to see people")
-print("keys: arrows = move, I/K = up/down, J/L = turn")
+print("keys: arrows = move, I/K = up/down, J/L = turn (or use the dashboard's buttons; any key takes back control)")
