@@ -6,11 +6,12 @@
 # Out: /people/world_positions  geometry_msgs/PoseArray, detected people on the floor (world frame), stamped like the detection
 #      http://127.0.0.1:8230/            the dashboard page (dashboard.html next to this file)
 #      http://127.0.0.1:8230/events      server-sent events, one JSON state about 5 times a second, including
-#                                        ground truth per person (gt, gt_status) and the run's detection accuracy
+#                                        ground truth per person (gt, gt_status), the run's detection accuracy,
+#                                        the drone's flight trail and the coverage grid (floor the detector has seen)
 #      http://127.0.0.1:8230/camera.mjpg annotated camera feed (MJPEG)
 #      http://127.0.0.1:8230/floorplan.json
 # Reach it from the Mac with an SSH tunnel for port 8230.
-import bisect, collections, json, math, os, threading, time
+import base64, bisect, collections, json, math, os, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import numpy as np, cv2, rclpy
 from rclpy.node import Node
@@ -30,6 +31,11 @@ EVENT_PERIOD = 0.2       # s between /events updates
 MATCH_RADIUS = 0.4       # m: a detection this close (on the floor plan) to a true person counts as finding them
 EDGE_MARGIN_PX = 20      # accuracy only counts people whose middle is at least this far inside the image edge
                          # (someone cut off by the edge is not a fair miss)
+TRAIL_SECONDS = 90.0     # sim seconds of flight trail kept (the page fades it out with age)
+TRAIL_STEP = 0.03        # m: a new trail point once the drone has moved this far
+COVER_RES = 0.1          # m: coverage grid cell size
+COVER_MAX_TILT = 15.0    # deg: images taken with the camera tilted more than this from straight down don't count as
+                         # covering floor (a tilted view stretches across the room, far too far away to find people)
 
 
 def stamp_s(h):
@@ -62,6 +68,14 @@ class Dashboard(Node):
         self.det_wall = collections.deque()                 # wall times of recent detection messages (for the fps tile)
         self.jpeg = None; self.jpeg_seq = 0; self.jpeg_cond = threading.Condition()
         self.reset_accuracy()
+        x0, y0, x1, y1 = self.plan["bounds"]
+        self.cw, self.ch = int(math.ceil((x1 - x0) / COVER_RES)), int(math.ceil((y1 - y0) / COVER_RES))
+        cx = x0 + (np.arange(self.cw) + 0.5) * COVER_RES; cy = y0 + (np.arange(self.ch) + 0.5) * COVER_RES
+        self.cell_x, self.cell_y = np.meshgrid(cx, cy)     # cell centres, row = y index
+        self.floor_cells = np.ones((self.ch, self.cw), bool)
+        for a, b, c, d in self.plan["walls"]:
+            self.floor_cells &= ~((self.cell_x >= a) & (self.cell_x <= c) & (self.cell_y >= b) & (self.cell_y <= d))
+        self.reset_trail_cover()
         self.create_subscription(PoseStamped, "/drone/pose", self.on_pose, 10)
         self.create_subscription(PoseStamped, "/drone/camera_pose", self.on_cam, 10)
         self.create_subscription(PoseArray, "/people/ground_truth", self.on_gt, 10)
@@ -74,7 +88,11 @@ class Dashboard(Node):
         """Stop + Play restarts simulation time: start a fresh run (history, found people)."""
         if self.cam_hist and t < self.cam_hist[-1][0] - 0.5:
             self.cam_hist.clear(); self.history.clear(); self.found = []; self.detected = []; self.det_t = None
-            self.reset_accuracy()
+            self.reset_accuracy(); self.reset_trail_cover()
+
+    def reset_trail_cover(self):
+        self.trail = collections.deque()                    # (t, x, y, z) of the drone
+        self.cover = np.zeros((self.ch, self.cw), np.uint8) # how many detector images saw each floor cell (max 255)
 
     def reset_accuracy(self):
         """Running comparison of the detections with the simulation's ground truth, for the current run."""
@@ -85,8 +103,15 @@ class Dashboard(Node):
     def on_pose(self, m):
         p, q = m.pose.position, m.pose.orientation
         yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+        t = stamp_s(m.header)
         with self.lock:
-            self.drone = {"x": p.x, "y": p.y, "z": p.z, "yaw": yaw}; self.drone_t = stamp_s(m.header)
+            self.drone = {"x": p.x, "y": p.y, "z": p.z, "yaw": yaw}; self.drone_t = t
+            if self.trail and t < self.trail[-1][0] - 0.5:
+                self.trail.clear()
+            if not self.trail or math.hypot(p.x - self.trail[-1][1], p.y - self.trail[-1][2]) >= TRAIL_STEP:
+                self.trail.append((t, p.x, p.y, p.z))
+            while self.trail and self.trail[0][0] < t - TRAIL_SECONDS:
+                self.trail.popleft()
 
     def on_cam(self, m):
         t = stamp_s(m.header)
@@ -127,6 +152,7 @@ class Dashboard(Node):
                 now.append({"x": float(w[0]), "y": float(w[1]), "dist": float(np.linalg.norm(local))})
             self.detected = now; self.det_t = t
             self.score_frame(R, p, now)
+            self.mark_covered(R, p)
             for person in now:
                 self.add_found(person, t)
             self.history.append((t, min((x["dist"] for x in now), default=None)))
@@ -137,6 +163,41 @@ class Dashboard(Node):
             pose = Pose(); pose.position.x, pose.position.y, pose.position.z = person["x"], person["y"], self.floor_z
             pose.orientation.w = 1.0; out.poses.append(pose)
         self.pub_world.publish(out)
+
+    def mark_covered(self, R, p):
+        """Count the floor cells inside this detector image's footprint (a convex quadrilateral)."""
+        if math.degrees(math.acos(max(-1.0, min(1.0, -R[2, 2])))) > COVER_MAX_TILT:
+            return                                          # R[:, 2] is the viewing direction; straight down = (0, 0, -1)
+        fp = self.footprint(R, p)
+        if fp is None:
+            return
+        x0, y0 = self.plan["bounds"][:2]
+        xs = [q[0] for q in fp]; ys = [q[1] for q in fp]
+        i0 = max(0, int((min(xs) - x0) / COVER_RES)); i1 = min(self.cw, int((max(xs) - x0) / COVER_RES) + 1)
+        j0 = max(0, int((min(ys) - y0) / COVER_RES)); j1 = min(self.ch, int((max(ys) - y0) / COVER_RES) + 1)
+        if i0 >= i1 or j0 >= j1:
+            return
+        X = self.cell_x[j0:j1, i0:i1]; Y = self.cell_y[j0:j1, i0:i1]
+        (ax, ay), (bx, by), (qx, qy) = fp[0], fp[1], fp[2]
+        sign = 1.0 if (bx - ax) * (qy - ay) - (by - ay) * (qx - ax) > 0 else -1.0   # winding of the corners
+        inside = np.ones(X.shape, bool)
+        for k in range(4):                                  # inside = on the same side of every edge
+            (ax, ay), (bx, by) = fp[k], fp[(k + 1) % 4]
+            inside &= ((bx - ax) * (Y - ay) - (by - ay) * (X - ax)) * sign >= 0
+        c = self.cover[j0:j1, i0:i1]
+        c[inside & (c < 255)] += 1
+
+    def coverage(self):
+        seen = (self.cover > 0) & self.floor_cells
+        x0, y0 = self.plan["bounds"][:2]
+        under = 0
+        for gx, gy in self.gt:
+            i, j = int((gx - x0) / COVER_RES), int((gy - y0) / COVER_RES)
+            under += int(0 <= i < self.cw and 0 <= j < self.ch and self.cover[j, i] > 0)
+        return {"res": COVER_RES, "x0": x0, "y0": y0, "w": self.cw, "h": self.ch,
+                "counts": base64.b64encode(np.where(self.floor_cells, self.cover, 0).astype(np.uint8).tobytes()).decode(),
+                "seen_frac": float(seen.sum() / max(1, self.floor_cells.sum())),
+                "people_under": under, "people_total": len(self.gt)}
 
     def score_frame(self, R, p, now):
         """Match this frame's detections to the true people fairly in view (greedy, nearest pair first)."""
@@ -235,6 +296,8 @@ class Dashboard(Node):
                 "gt_status": [self.gt_status.get(g, "") if self.det_t is not None and sim_t is not None
                               and sim_t - self.det_t < 2 else "" for g in range(len(self.gt))],
                 "accuracy": self.accuracy(),
+                "trail": [[round(t, 2), round(x, 3), round(y, 3)] for t, x, y, z in self.trail],
+                "coverage": self.coverage(),
             }
         return state
 
