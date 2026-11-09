@@ -41,7 +41,7 @@ bash ~/aerial-sentinel/fix_stream_ip.sh --check
 bash ~/aerial-sentinel/fix_stream_ip.sh
 ```
 
-The first line only shows the IPs in use. The second switches to the instance's current public IP. Then hard-refresh the viewer tab (Cmd+Shift+R / Ctrl+Shift+R). The fix is lost if the containers are ever recreated.
+The first line only shows the IPs in use. The second switches to the instance's current public IP. It reads the viewer's and Isaac Sim's IPs separately, so it also works when they differ (after an instance restart Isaac Sim goes back to its original IP while the viewer keeps the last one written). Then hard-refresh the viewer tab (Cmd+Shift+R / Ctrl+Shift+R). The fix is lost if the containers are ever recreated.
 
 **Case B2: the containers are not running (or Case B1 did not help).** Rebuild with the new IP. The viewer bakes the IP into its code at build time, so `--build` is required:
 

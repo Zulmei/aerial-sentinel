@@ -11,8 +11,8 @@ set -euo pipefail
 
 isaac() {   # run Python inside Isaac Sim through its Python server, print the server's JSON reply
   python3 - "$1" <<'EOF'
-import socket, sys
-with socket.create_connection(("127.0.0.1", 8226), timeout=60) as s:
+import os, socket, sys
+with socket.create_connection(("127.0.0.1", int(os.environ.get("ISAAC_PORT", "8226"))), timeout=60) as s:
     s.sendall(sys.argv[1].encode()); s.shutdown(socket.SHUT_WR)
     data = b""
     while chunk := s.recv(65536):
@@ -22,23 +22,40 @@ EOF
 }
 
 KEY=/exts/omni.kit.livestream.app/primaryStream/publicIp
-OLD=$(isaac "import carb; print(carb.settings.get_settings().get('$KEY'))" |
+ISAAC_IP=$(isaac "import carb; print(carb.settings.get_settings().get('$KEY'))" |
       python3 -c 'import json,sys; print(json.load(sys.stdin)["output"].strip())')
-VIEWER=$(docker exec isim-web-viewer-1 sh -c 'grep -ohF "'"$OLD"'" /app/dist/assets/index-*.js | head -1' || true)
+# The viewer's IP is read from its own build, not assumed to match Isaac Sim's: after an instance restart Isaac Sim
+# goes back to the IP in its container settings while the viewer keeps whatever IP this script last wrote into it.
+# Any IPv4 address in the bundle counts except loopback, 0.0.0.0 and broadcast-style ones.
+VIEWER_IPS=$(docker exec isim-web-viewer-1 sh -c 'cat /app/dist/assets/index-*.js' |
+      grep -oE '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' | grep -vE '^(127\.|0\.0\.0\.0$|255\.)' | sort -u || true)
 PUBLIC=$(curl -s --max-time 10 ifconfig.me || true)
-echo "Isaac Sim stream IP : $OLD"
-if [ -n "$VIEWER" ]; then echo "web viewer has it   : yes"
-else echo "web viewer has it   : NO (it uses a different IP; rebuild with RUNBOOK step 4, Case B2)"; fi
+echo "Isaac Sim stream IP : $ISAAC_IP"
+echo "web viewer IP       : $(echo $VIEWER_IPS)"
 echo "public IP right now : ${PUBLIC:-unknown}"
 [ "${1:-}" = "--check" ] && exit 0
 
 NEW=${1:-$PUBLIC}
 if ! [[ "$NEW" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "not an IP: '$NEW'"; exit 1; fi
-if [ "$NEW" = "$OLD" ]; then echo "already using $NEW, nothing to do"; exit 0; fi
-[ -n "$VIEWER" ] || { echo "the viewer does not contain $OLD; rebuild instead (RUNBOOK step 4, Case B2)"; exit 1; }
+COUNT=$(echo "$VIEWER_IPS" | grep -c . || true)
+if [ "$COUNT" -eq 0 ]; then echo "found no IP in the web viewer's code; rebuild instead (RUNBOOK step 4, Case B2)"; exit 1; fi
+if [ "$COUNT" -gt 1 ]; then
+  echo "the web viewer's code contains several IPs ($(echo $VIEWER_IPS)); not sure which to replace."
+  echo "rebuild instead (RUNBOOK step 4, Case B2), or replace the right one by hand:"
+  echo "  docker exec -u 0 isim-web-viewer-1 sh -c \"sed -i 's/<OLD_IP>/$NEW/g' /app/dist/assets/index-*.js\""
+  exit 1
+fi
+VIEWER_IP=$VIEWER_IPS
 
-docker exec -u 0 isim-web-viewer-1 sh -c "sed -i 's/${OLD//./\\.}/$NEW/g' /app/dist/assets/index-*.js"
-isaac "
+if [ "$VIEWER_IP" = "$NEW" ]; then echo "web viewer already uses $NEW"
+else
+  docker exec -u 0 isim-web-viewer-1 sh -c "sed -i 's/${VIEWER_IP//./\\.}/$NEW/g' /app/dist/assets/index-*.js"
+  echo "web viewer: $VIEWER_IP -> $NEW"
+fi
+
+if [ "$ISAAC_IP" = "$NEW" ]; then echo "Isaac Sim already uses $NEW"
+else
+  isaac "
 import carb, omni.kit.app
 carb.settings.get_settings().set('$KEY', '$NEW')
 m = omni.kit.app.get_app().get_extension_manager()
@@ -47,4 +64,6 @@ m.set_extension_enabled_immediate('omni.kit.livestream.webrtc', True)
 m.set_extension_enabled_immediate('omni.kit.livestream.app', True)   # the disable above also turns this one off
 print(carb.settings.get_settings().get('$KEY'))
 " >/dev/null
-echo "switched $OLD -> $NEW. Hard-refresh the viewer tab: http://$NEW:8210"
+  echo "Isaac Sim : $ISAAC_IP -> $NEW"
+fi
+echo "done. Hard-refresh the viewer tab: http://$NEW:8210"
