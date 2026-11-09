@@ -12,8 +12,9 @@ Isaac Sim 6.0 quadrotor (Iris) with a downward-facing RealSense D455. It detects
 |---|---|
 | `drone_project.usd` | The scene (text-format USD, ~9 MB). Iris drone at z = 0.1 m, D455 camera mounted under the body looking straight down, Simple Room, Rubik's cube, 24 static half-size people (~0.85 m tall, 10 different characters; three stand 0.8 m from the take-off spot, the rest are spread across the room), ROS 2 camera/clock graphs. Loads NVIDIA's public asset servers for the room, cube, camera and the people's textures. |
 | `people_static/` | The 10 character models as plain meshes, posed as before but with no skeleton or control rig (baked from NVIDIA's characters). The scene references them with relative paths, so keep this folder next to `drone_project.usd`. |
-| `start_people_detection.py` | One-line start for everything below: keyboard flight, people detection and the dashboard. |
+| `start_people_detection.py` | One-line start for everything below: keyboard flight, people detection, the autopilot and the dashboard. |
 | `drone_keyboard_flight.py` | Keyboard flight controller for `/World/iris` (see below). |
+| `drone_autopilot.py` | Runs inside Isaac Sim: take off, land, hold, fly to a point and sweep the room, commanded from the dashboard over `/drone/goal`. |
 | `ros_rgb_publisher.py` | Publishes the drone camera's colour image on `/rgb` (works around a black-image bug, see Notes). |
 | `people_detector_node.py`, `run_people_detector.sh` | ROS 2 node that finds people and measures their distance, and its launcher. |
 | `people_viewer.py` | "Drone People Detection" window inside Isaac Sim showing the annotated image and distances. |
@@ -68,7 +69,7 @@ Checked against Isaac Sim's ground-truth segmentation while hovering at 2.7 m ov
 
 ## Dashboard
 
-A web page with live tiles (people in view, detected now, found so far, drone height, detector rate), a minimap (walls, table, take-off spot, the drone and its heading, the floor area the camera sees, detected people labelled with their distance, people found earlier), the annotated camera feed, and a chart of the distance to the nearest detected person.
+A web page with live tiles (people in view, detected now, found so far, drone height, detector rate), a minimap (walls, table, take-off spot, the drone and its heading, the floor area the camera sees, detected people labelled with their distance, people found earlier), the annotated camera feed, and a chart of the distance to the nearest detected person. The minimap also shows where the people really are (missed ones ringed in orange), the flight trail and the floor the detector has seen; an accuracy panel compares the detections with the true positions. Buttons fly the drone (Take off, Land, Hold here, Sweep the room, Stop autopilot), and a click on the minimap flies it there; any flight key takes control back.
 
 The start script runs it. It serves `http://127.0.0.1:8230/` on the machine running Isaac Sim; from a laptop, tunnel that port and open http://localhost:8230:
 

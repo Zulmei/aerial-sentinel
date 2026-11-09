@@ -99,7 +99,7 @@ With the simulation **stopped**, run in **Window > Script Editor**:
 exec(open("/isaac-sim/start_people_detection.py").read())
 ```
 
-This installs keyboard flight, the `/rgb` fix, the people detector, the "Drone People Detection" window and the dashboard. Then press **Play**, click once in the viewport, and fly: arrow keys move, **I/K** up/down, **J/L** turn. People show up from about 2.5 to 3 m. Run the line again (while stopped) to restart everything.
+This installs keyboard flight, the `/rgb` fix, the people detector, the "Drone People Detection" window and the dashboard. Then press **Play**, click once in the viewport, and fly: arrow keys move, **I/K** up/down, **J/L** turn. People show up from about 2.5 to 3 m. Run the line again (while stopped) to restart everything. The dashboard (http://localhost:8230 with the 8230 tunnel) can also fly the drone: Take off, Land, Hold here, Sweep the room, or click the minimap to fly there. Any flight key takes control back.
 
 ## 8. Save and back up your work
 

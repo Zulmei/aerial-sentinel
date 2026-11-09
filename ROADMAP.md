@@ -66,6 +66,8 @@ Ground truth and accuracy (2026-11-09): the minimap shows every person's true po
 
 Flight trail and coverage (2026-11-09): the minimap draws the drone's path over the last 90 s of sim time, fading with age, and shades the floor the detector has looked at, darker where it has looked more often (10 cm grid, walls left out). The header shows the share of floor seen and how many people stand on seen floor, so "never flown over" and "flown over but missed" can be told apart. Images taken with the camera more than 15° off straight down don't count. From ~3.3 m one straight-down image covers about 6.6 × 4.2 m, roughly 40% of the room, so one pass across the middle already reaches about 65%.
 
+Flying from the dashboard (2026-11-09): buttons on the minimap panel for Take off (to 2.7 m), Land, Hold here, Sweep the room and Stop autopilot, and a click on the minimap flies the drone there. `drone_autopilot.py` (inside Isaac Sim) takes the goals from `/drone/goal` and steers through the keyboard controller's `drone_ctl["command"]`; it reports on `/drone/autopilot`, and the page draws the route as a dashed line with a crosshair on the next waypoint. Targets stay 1.1 m inside the room's outer bounds (clear of the corner pillars). It climbs above 1 m before moving sideways, travels at 0.8 m/s (sim time) and holds position on arrival, which also stops the hover drift (checked: within 4 cm). The sweep flies 3 lanes 2.4 m apart along x, 8 waypoints, starting at the nearer end. Pressing any flight key hands control back to the keyboard at once, and Stop always switches the autopilot off, so the drone never takes off by itself on the next Play.
+
 Known rough edges: the camera feed is rotated 90° relative to the minimap (the camera is mounted sideways); the nearest-distance line is jagged when the detector drops people between frames; "found so far" can count one person twice when early detections during a climb are off by more than 0.35 m.
 
 - **Minimap** — room floor plan from above, the drone icon with its heading and a shaded camera footprint, detected people as dots coloured by distance and labelled with it
@@ -93,8 +95,8 @@ Event log
 - People table: first seen, closest distance, number of detections
 
 Controls
-- Fly from the dashboard: take off, land, go to a point clicked on the minimap
-- Auto-sweep: fly a back-and-forth pattern over the room while the coverage heatmap fills in
+- ~~Fly from the dashboard: take off, land, go to a point clicked on the minimap~~ (done 2026-11-09)
+- ~~Auto-sweep: fly a back-and-forth pattern over the room while the coverage heatmap fills in~~ (done 2026-11-09)
 
 Recording
 - Record runs and replay them on the dashboard

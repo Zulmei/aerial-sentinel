@@ -60,6 +60,15 @@
   .panel-head h2 { margin: 0; }
   .panel-head .stat { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
   .panel-head .stat b { color: var(--text-primary); font-weight: 600; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .controls button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px; cursor: pointer;
+                     border: 1px solid var(--border); background: var(--page); color: var(--text-primary); }
+  .controls button:hover { border-color: var(--text-muted); }
+  .controls button.primary { background: var(--series-1); border-color: var(--series-1); color: #fff; }
+  .controls button:disabled { opacity: .45; cursor: default; }
+  .controls .ap { font-size: 12px; color: var(--text-secondary); margin-left: auto; }
+  .controls .ap b { color: var(--text-primary); font-weight: 600; }
+  #map { cursor: crosshair; }
   canvas { display: block; width: 100%; }
   #map { aspect-ratio: 1.08; }
   #chart { height: 200px; }
@@ -109,6 +118,14 @@
   <section class="row">
     <div class="panel">
       <div class="panel-head"><h2>Minimap</h2><span class="stat" id="cover-stat"></span></div>
+      <div class="controls">
+        <button class="primary" data-cmd="takeoff">Take off</button>
+        <button data-cmd="land">Land</button>
+        <button data-cmd="hold">Hold here</button>
+        <button data-cmd="sweep">Sweep the room</button>
+        <button data-cmd="manual" title="Cancel what the autopilot is doing; the drone hovers and the keyboard flies it">Stop autopilot</button>
+        <span class="ap" id="ap-status">autopilot not running</span>
+      </div>
       <canvas id="map"></canvas>
       <div class="tip" id="map-tip"></div>
       <div class="legend">
@@ -120,6 +137,7 @@
         <span><span class="sw" style="background:var(--footprint);border:1px solid var(--footprint-edge);border-radius:2px"></span>camera view</span>
         <span><span class="sw" style="background:rgba(var(--seen-rgb),0.35);border-radius:2px"></span>floor seen (darker = seen more often)</span>
         <span><span class="sw" style="width:14px;height:2px;border-radius:1px;background:var(--trail)"></span>flight trail</span>
+        <span><span class="sw" style="border:2px dashed var(--series-1);border-radius:2px"></span>autopilot route (click the map to fly there)</span>
       </div>
     </div>
     <div class="panel">
@@ -197,6 +215,21 @@ function drawTrail(ctx, X, Y) {
   ctx.restore();
 }
 
+function drawRoute(ctx, X, Y) {
+  const ap = state.autopilot; if (!ap || ap.mode === "manual" || !state.drone) return;
+  const pts = ap.mode === "path" ? ap.points : (ap.target ? [ap.target] : []);
+  if (!pts.length) return;
+  const col = css("--series-1");
+  ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
+  ctx.beginPath(); ctx.moveTo(X(state.drone.x), Y(state.drone.y));
+  for (const [px, py] of pts) ctx.lineTo(X(px), Y(py));
+  ctx.stroke(); ctx.setLineDash([]);
+  const [tx, ty] = pts[0];                                             // next target: crosshair ring
+  ctx.beginPath(); ctx.arc(X(tx), Y(ty), 7, 0, 2 * Math.PI); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(X(tx) - 11, Y(ty)); ctx.lineTo(X(tx) + 11, Y(ty)); ctx.moveTo(X(tx), Y(ty) - 11); ctx.lineTo(X(tx), Y(ty) + 11); ctx.stroke();
+  ctx.restore();
+}
+
 // ---------- minimap ----------
 const map = document.getElementById("map"), mapTip = document.getElementById("map-tip");
 let mapXf = null, mapHits = [];
@@ -209,7 +242,7 @@ function drawMap() {
   const s = Math.min((w - 2 * pad) / (x1 - x0), (h - 2 * pad) / (y1 - y0));
   const ox = (w - s * (x1 - x0)) / 2, oy = (h - s * (y1 - y0)) / 2;
   const X = x => ox + (x - x0) * s, Y = y => h - oy - (y - y0) * s;   // world y up -> screen up
-  mapXf = { X, Y, s };
+  mapXf = { X, Y, s, wx: px => x0 + (px - ox) / s, wy: py => y0 + (h - oy - py) / s };
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = css("--floor"); ctx.fillRect(X(x0), Y(y1), s * (x1 - x0), s * (y1 - y0));
   ctx.strokeStyle = css("--grid"); ctx.lineWidth = 1;                  // 1 m grid
@@ -226,6 +259,7 @@ function drawMap() {
   drawCoverage(ctx, X, Y, s);
   if (plan.table) { const [a, b, c, d] = plan.table; ctx.strokeStyle = css("--wall"); ctx.lineWidth = 1; ctx.strokeRect(X(a), Y(d), s * (c - a), s * (d - b)); }
   drawTrail(ctx, X, Y);
+  drawRoute(ctx, X, Y);
   if (state.footprint) {
     ctx.beginPath(); state.footprint.forEach(([px, py], i) => i ? ctx.lineTo(X(px), Y(py)) : ctx.moveTo(X(px), Y(py)));
     ctx.closePath(); ctx.fillStyle = css("--footprint"); ctx.fill(); ctx.strokeStyle = css("--footprint-edge"); ctx.lineWidth = 1; ctx.stroke();
@@ -270,6 +304,33 @@ map.addEventListener("mousemove", e => {
   mapTip.style.top = (r.top - pr.top + best.y + 12) + "px";
 });
 map.addEventListener("mouseleave", () => mapTip.style.display = "none");
+map.addEventListener("click", e => {
+  if (!mapXf) return;
+  const r = map.getBoundingClientRect();
+  const x = mapXf.wx(e.clientX - r.left), y = mapXf.wy(e.clientY - r.top);
+  const [x0, y0, x1, y1] = plan.bounds;
+  if (x < x0 || x > x1 || y < y0 || y > y1) return;
+  send({ cmd: "goto", x, y });
+});
+
+// ---------- flight controls ----------
+let apNote = "", apNoteT = 0;
+async function send(cmd) {
+  try {
+    const r = await fetch("/cmd", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cmd) });
+    const j = await r.json(); apNote = j.ok ? "" : j.error;
+  } catch (err) { apNote = "could not reach the dashboard node"; }
+  apNoteT = Date.now(); render();
+}
+document.querySelectorAll(".controls button").forEach(b => b.addEventListener("click", () => send({ cmd: b.dataset.cmd })));
+function renderAutopilot() {
+  const ap = state && state.autopilot, el = $("ap-status");
+  const noteFresh = apNote && Date.now() - apNoteT < 5000;
+  if (noteFresh) { el.innerHTML = `<span style="color:var(--miss)">${apNote}</span>`; return; }
+  if (!ap) { el.textContent = "autopilot not running (run start_people_detection.py again)"; return; }
+  const left = ap.mode === "path" && ap.points.length > 1 ? ` · ${ap.points.length} waypoints left` : "";
+  el.innerHTML = `${ap.mode === "manual" ? "keyboard" : "autopilot"}: <b>${ap.msg}</b>${left}${ap.playing ? "" : " · sim not playing"}`;
+}
 
 // ---------- chart ----------
 const chart = document.getElementById("chart"), chartTip = document.getElementById("chart-tip");
@@ -335,6 +396,7 @@ function render() {
   $("t-height").textContent = state.drone ? state.drone.z.toFixed(2) : "–";
   $("t-fps").textContent = state.detector_fps.toFixed(1);
   $("simtime").textContent = state.sim_t != null ? `sim time ${state.sim_t.toFixed(1)} s` : "sim time –";
+  renderAutopilot();
   const cv = state.coverage;
   $("cover-stat").innerHTML = cv ? `floor seen <b>${Math.round(cv.seen_frac * 100)}%</b> · <b>${cv.people_under}</b> of ${cv.people_total} people stand on seen floor` : "";
   const a = state.accuracy;

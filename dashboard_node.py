@@ -2,6 +2,7 @@
 #   Start it with run_dashboard.sh (Isaac Sim's bundled ROS 2 + OpenCV), not plain python.
 # In:  /drone/pose, /drone/camera_pose, /people/ground_truth   (drone_state_publisher.py, inside Isaac Sim)
 #      /people/detections, /people/image_annotated               (people_detector_node.py)
+#      /drone/autopilot                                          (drone_autopilot.py: mode, target, waypoints)
 #      /isaac-sim/dashboard_floorplan.json                       (written by drone_state_publisher.py)
 # Out: /people/world_positions  geometry_msgs/PoseArray, detected people on the floor (world frame), stamped like the detection
 #      http://127.0.0.1:8230/            the dashboard page (dashboard.html next to this file)
@@ -10,6 +11,8 @@
 #                                        the drone's flight trail and the coverage grid (floor the detector has seen)
 #      http://127.0.0.1:8230/camera.mjpg annotated camera feed (MJPEG)
 #      http://127.0.0.1:8230/floorplan.json
+#      POST http://127.0.0.1:8230/cmd     JSON {"cmd": "takeoff" | "land" | "hold" | "goto" | "sweep" | "manual", ...}
+#                                        passed on to drone_autopilot.py as /drone/goal (std_msgs/String)
 # Reach it from the Mac with an SSH tunnel for port 8230.
 import base64, bisect, collections, json, math, os, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -19,6 +22,7 @@ from rclpy.qos import qos_profile_sensor_data
 from geometry_msgs.msg import PoseStamped, PoseArray, Pose
 from sensor_msgs.msg import Image
 from vision_msgs.msg import Detection2DArray
+from std_msgs.msg import String
 
 PORT = 8230
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -28,6 +32,7 @@ MERGE_RADIUS = 0.35      # m: a detection this close to an already found person 
 HISTORY_SECONDS = 60.0   # sim seconds of nearest-distance history kept for the chart
 PERSON_MID_HEIGHT = 0.42 # m: point on a (half-size, ~0.85 m) person used to decide whether they are in view
 EVENT_PERIOD = 0.2       # s between /events updates
+COMMANDS = ("takeoff", "land", "hold", "goto", "sweep", "manual")
 MATCH_RADIUS = 0.4       # m: a detection this close (on the floor plan) to a true person counts as finding them
 EDGE_MARGIN_PX = 20      # accuracy only counts people whose middle is at least this far inside the image edge
                          # (someone cut off by the edge is not a fair miss)
@@ -82,6 +87,9 @@ class Dashboard(Node):
         self.create_subscription(Detection2DArray, "/people/detections", self.on_det, 10)
         self.create_subscription(Image, "/people/image_annotated", self.on_img, qos_profile_sensor_data)
         self.pub_world = self.create_publisher(PoseArray, "/people/world_positions", 10)
+        self.pub_goal = self.create_publisher(String, "/drone/goal", 10)
+        self.autopilot = None; self.autopilot_wall = 0.0
+        self.create_subscription(String, "/drone/autopilot", self.on_autopilot, 10)
 
     # ---- inputs -------------------------------------------------------------------------------------------------------
     def reset_if_rewound(self, t):
@@ -120,6 +128,28 @@ class Dashboard(Node):
         with self.lock:
             self.reset_if_rewound(t)
             self.cam_hist.append((t, R, p))
+
+    def on_autopilot(self, m):
+        try:
+            a = json.loads(m.data)
+        except ValueError:
+            return
+        with self.lock:
+            self.autopilot = a; self.autopilot_wall = time.time()
+
+    def send_goal(self, g):
+        """Validate a command from the page and pass it to the autopilot. Returns an error text or None."""
+        cmd = g.get("cmd")
+        if cmd not in COMMANDS:
+            return f"unknown command {cmd!r}"
+        out = {"cmd": cmd}
+        if cmd == "goto":
+            try:
+                out["x"], out["y"] = float(g["x"]), float(g["y"])
+            except (KeyError, TypeError, ValueError):
+                return "goto needs numbers x and y"
+        self.pub_goal.publish(String(data=json.dumps(out)))
+        return None
 
     def on_gt(self, m):
         with self.lock:
@@ -298,6 +328,7 @@ class Dashboard(Node):
                 "accuracy": self.accuracy(),
                 "trail": [[round(t, 2), round(x, 3), round(y, 3)] for t, x, y, z in self.trail],
                 "coverage": self.coverage(),
+                "autopilot": self.autopilot if time.time() - self.autopilot_wall < 3 else None,
             }
         return state
 
@@ -346,6 +377,19 @@ def make_handler(dash):
                     self.send_error(404)
             except (BrokenPipeError, ConnectionResetError):
                 pass                                     # browser tab closed
+
+        def do_POST(self):
+            if self.path.split("?")[0] != "/cmd":
+                self.send_error(404); return
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                g = json.loads(self.rfile.read(min(n, 4096)) or b"{}")
+                err = dash.send_goal(g) if isinstance(g, dict) else "expected a JSON object"
+            except ValueError:
+                err = "bad JSON"
+            body = json.dumps({"ok": err is None, "error": err}).encode()
+            self.send_response(200 if err is None else 400); self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 
     return Handler
 
