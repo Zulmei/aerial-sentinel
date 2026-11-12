@@ -47,6 +47,17 @@ Everything on 10 fps (102 ms per frame); detector process stopped 16 fps (64 ms)
 
 Switched off one at a time (detector running): people deactivated: no change (their cost seen 2026-11-06 only shows with the detector off); main viewport updates off: about +1 fps; orphan second viewport texture (1280x720, no window) and the RealSense asset's 2048x1080 template render product: no change, neither is rendered; geometry streaming off at runtime: no change. Detector in half precision (FP16 autocast): same detections, Isaac 9.6 -> 9.8-10.1 fps, within noise, not kept. CPU is not the limit: 8 vCPUs, half idle, the render thread uses one full core; GPU about 49% busy.
 
+**Detector throttled (2026-11-12):** `DETECT_EVERY` (default 3) runs detection on every Nth sim frame. Hovering at 2.6 m over the room centre plus a straight 6.6 m pass across the room (y = 0.6), scored live against ground truth:
+
+| Detect on | Sim fps | Hover: found per frame | Pass: different people found | Pass: found per frame | False | Detections per real second |
+|---|---|---|---|---|---|---|
+| Every frame | 10.0 | 84% | 17 / 17 | 61% | 1 | 9.8 |
+| Every 2nd | 11.5 | 82% | 17 / 17 | 63% | 1 | 5.5 |
+| **Every 3rd (default)** | **12.3** | **83%** | **17 / 17** | **60%** | **0** | **3.8** |
+| Every 6th | 14.0 | 83% | 17 / 17 | 61% | 0 | 2.1 |
+
+Detection quality is unchanged; only how often boxes update changes. Raise it (e.g. to 6) to win back speed when Visual SLAM adds GPU load.
+
 Remaining levers: run the detector less often (frees GPU turns for Isaac Sim), NVIDIA MPS so both processes can use the GPU at once (system change, gain unknown), smaller DETECT_SCALE (costs accuracy).
 
 Fix ideas, best first: run detection less often / at a smaller DETECT_SCALE, publish /rgb every 2nd–3rd frame or without a blocking readback, profile what the people's geometry costs while playing.

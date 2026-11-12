@@ -10,7 +10,7 @@
 # person (and per piece of furniture, which no person box confirms). A box confirms a blob when most of its raised pixels
 # belong to that blob and it covers a fair share of it. Each confirmed blob is one person: its outline is the drawn box and
 # the median of its pixels' 3D points (camera intrinsics x depth) is the person's position.
-import time
+import os, time
 import numpy as np, cv2, torch, torchvision, rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -25,6 +25,11 @@ SCORE_MIN = 0.2        # detector confidence needed for a box to be considered (
 DETECT_SCALE = 3       # the 640x400 image is enlarged this much before detection (small, half-size people from ~2.7 m:
                        # 2x found 4 of 8, 3x found 6 of 8; ~40 ms per frame on an L40S)
 PERSON_LABEL = 1       # COCO class id for person
+DETECT_EVERY = int(os.environ.get("DETECT_EVERY", "3"))   # run detection on every Nth sim frame (1 = every frame).
+                       # The detector shares the GPU with Isaac Sim, so skipping frames speeds up the simulation.
+                       # Measured 2026-11-12 (hover + room pass at 2.6 m), sim fps / detections per real second:
+                       # every 1st 10.0 / 9.8, 2nd 11.5 / 5.5, 3rd 12.3 / 3.8, 6th 14.0 / 2.1; detection quality the
+                       # same for all (17/17 people found on the pass, ~83% per frame hovering). Override: DETECT_EVERY=N
 FLOOR_GAP = 0.25       # m: a pixel is "raised" if it is at least this much nearer than the fitted floor plane
 BLOB_MIN_PX = 150      # raised blobs smaller than this are ignored
 BOX_PURITY = 0.7       # a box confirms a blob if >= this share of the box's raised pixels belong to it...
@@ -42,7 +47,7 @@ class PeopleDetector(Node):
         self.model = torchvision.models.detection.fasterrcnn_resnet50_fpn(weights=w).eval().to(self.dev)
         self.model.transform.min_size = (400 * DETECT_SCALE,)
         self.model.transform.max_size = 640 * DETECT_SCALE
-        self.K = None; self.depth = {}; self.rgb = None
+        self.K = None; self.depth = {}; self.rgb = None; self.last_t = None
         self.create_subscription(CameraInfo, "/camera_info", self.on_info, qos_profile_sensor_data)
         self.create_subscription(Image, "/depth", self.on_depth, qos_profile_sensor_data)
         self.create_subscription(Image, "/rgb", self.on_rgb, qos_profile_sensor_data)
@@ -51,7 +56,7 @@ class PeopleDetector(Node):
         self.pub_dist = self.create_publisher(Float32MultiArray, "/people/distances", 10)
         self.create_timer(0.02, self.step)      # process the newest frame; frames that arrive meanwhile are dropped
         self.n = 0; self.t_log = time.time()
-        self.get_logger().info(f"people_detector ready on {self.dev}")
+        self.get_logger().info(f"people_detector ready on {self.dev}, detecting every {DETECT_EVERY} sim frame(s)")
 
     @staticmethod
     def stamp_key(msg):
@@ -143,6 +148,10 @@ class PeopleDetector(Node):
         if p is None:
             return
         rgb_msg, d_msg = p
+        t = rgb_msg.header.stamp.sec + rgb_msg.header.stamp.nanosec * 1e-9
+        if self.last_t is not None and self.last_t <= t < self.last_t + (DETECT_EVERY - 0.5) / 60.0:
+            return                               # too soon after the last detected frame (sim time; 60 frames/s)
+        self.last_t = t
         img = np.frombuffer(rgb_msg.data, np.uint8).reshape(rgb_msg.height, rgb_msg.width, -1)[..., :3]
         depth = np.frombuffer(d_msg.data, np.float32).reshape(d_msg.height, d_msg.width)
         with torch.inference_mode():

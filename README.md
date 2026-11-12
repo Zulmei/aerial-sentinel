@@ -63,7 +63,7 @@ How it works:
 | `/people/detections` | `vision_msgs/Detection2DArray` | box, score and 3D position (camera frame, m) per person |
 | `/people/distances` | `std_msgs/Float32MultiArray` | distance (m) per person, same order as detections |
 
-Checked against Isaac Sim's ground-truth segmentation while hovering at 2.7 m over the half-size crowd: when a person is detected, the distance is usually within 0–7 cm (worst seen 17 cm). Detection is the weak part: clearly visible people are found in roughly 70–95% of frames, but some (often people in a T-pose straight below the drone) are missed most of the time, and slivers at the image edge are not found. Other known weak spots: a person touching the wall at the edge of the image can read up to ~0.5 m too far, and a person mostly out of frame can show as two boxes. The detector runs at about 7–8 fps.
+Checked against Isaac Sim's ground-truth segmentation while hovering at 2.7 m over the half-size crowd: when a person is detected, the distance is usually within 0–7 cm (worst seen 17 cm). Detection is the weak part: clearly visible people are found in roughly 70–95% of frames, but some (often people in a T-pose straight below the drone) are missed most of the time, and slivers at the image edge are not found. Other known weak spots: a person touching the wall at the edge of the image can read up to ~0.5 m too far, and a person mostly out of frame can show as two boxes. The detector checks every 3rd simulation frame (about 4 times per real second; `DETECT_EVERY` in `people_detector_node.py`), which makes the simulation about 25% faster with the same detection results as checking every frame.
 
 (With the earlier full-size people, all three were detected in every frame over the middle of the room with errors under 3 cm.)
 
@@ -87,7 +87,7 @@ Known rough edges: the camera feed is rotated 90° relative to the minimap (the 
 - The RealSense assembly must stay a non-rigid-body (`rigidBodyEnabled = False`), or the drone cannot fly.
 - All four D455 cameras use exposure f/5, 1/50 s, responsivity 1.10; at 1/1/1 they render pure white.
 - In Isaac Sim 6.0 the graph's built-in `/rgb` publisher sends all-black images (its RGBA-to-RGB conversion step outputs zeros; depth is unaffected). `ros_rgb_publisher.py` disables it and publishes the colour image itself.
-- Playback runs at about 8–10 fps with everything running (each frame advances the simulation 1/60 s, so it moves at about 1/6 of real time). The detector is the biggest single cost while flying over people; measurements are in `ROADMAP.md`.
+- Playback runs at about 12 fps with everything running (each frame advances the simulation 1/60 s, so it moves at about 1/5 of real time). The detector is the biggest single cost while flying over people, because it shares the GPU with Isaac Sim; it runs on every 3rd frame for that reason. Measurements are in `ROADMAP.md`.
 - The people were turned into plain meshes (no skeleton) on 2026-11-06. They look the same and can still be moved by changing their position, but they cannot play walking animations.
 - If the web viewer stream stops connecting after the cloud machine restarts, its public IP has probably changed: Isaac Sim's livestream `publicIp` and the web viewer were set up with the old one. `bash fix_stream_ip.sh` on the cloud machine fixes it in place (see `RUNBOOK.md` step 4).
 - Known issue: both viewports flash black while the simulation is playing. Cause not found.
