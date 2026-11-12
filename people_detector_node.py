@@ -30,6 +30,7 @@ DETECT_EVERY = int(os.environ.get("DETECT_EVERY", "3"))   # run detection on eve
                        # Measured 2026-11-12 (hover + room pass at 2.6 m), sim fps / detections per real second:
                        # every 1st 10.0 / 9.8, 2nd 11.5 / 5.5, 3rd 12.3 / 3.8, 6th 14.0 / 2.1; detection quality the
                        # same for all (17/17 people found on the pass, ~83% per frame hovering). Override: DETECT_EVERY=N
+MAX_DEPTH_GAP_S = 0.1    # s (sim time): an image is only used with a depth frame at most this far from it
 FLOOR_GAP = 0.25       # m: a pixel is "raised" if it is at least this much nearer than the fitted floor plane
 BLOB_MIN_PX = 150      # raised blobs smaller than this are ignored
 BOX_PURITY = 0.7       # a box confirms a blob if >= this share of the box's raised pixels belong to it...
@@ -66,7 +67,10 @@ class PeopleDetector(Node):
         self.K = (m.k[0], m.k[4], m.k[2], m.k[5])   # fx, fy, cx, cy
 
     def on_depth(self, m):
-        self.depth[self.stamp_key(m)] = m
+        k = self.stamp_key(m)
+        if self.depth and k < min(self.depth):  # sim time went back (stop / replay): forget the old frames
+            self.depth.clear(); self.last_t = None
+        self.depth[k] = m
         if len(self.depth) > 10:
             del self.depth[min(self.depth)]
 
@@ -74,13 +78,20 @@ class PeopleDetector(Node):
         self.rgb = m
 
     def pair(self):
-        """Newest rgb frame with the depth frame of the same timestamp (or the nearest one)."""
+        """Newest rgb frame with the depth frame of the same timestamp (or the nearest one within MAX_DEPTH_GAP_S;
+        ros_rgb_publisher.py sends both with the same stamp, but a depth message can be dropped in transport)."""
         if self.rgb is None or not self.depth:
             return None
         k = self.stamp_key(self.rgb)
-        d = self.depth.get(k) or self.depth[min(self.depth, key=lambda s: abs((s[0] - k[0]) * 1e9 + s[1] - k[1]))]
+        gap = lambda s: abs((s[0] - k[0]) + (s[1] - k[1]) * 1e-9)
+        near = min(self.depth, key=gap)
+        if gap(near) > MAX_DEPTH_GAP_S:
+            if near < k:                         # depth not here yet: keep the image and try again on the next step
+                return None
+            self.rgb = None                      # only depth from much later (sim time went back): drop this image
+            return None
         rgb, self.rgb = self.rgb, None
-        return rgb, d
+        return rgb, self.depth[near]
 
     @staticmethod
     def raised_mask(depth):
