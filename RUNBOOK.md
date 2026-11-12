@@ -99,7 +99,22 @@ With the simulation **stopped**, run in **Window > Script Editor**:
 exec(open("/isaac-sim/start_people_detection.py").read())
 ```
 
-This installs keyboard flight, the `/rgb` fix, the people detector, the "Drone People Detection" window and the dashboard. Then press **Play**, click once in the viewport, and fly: arrow keys move, **I/K** up/down, **J/L** turn. People show up from about 2.5 to 3 m. Run the line again (while stopped) to restart everything. The dashboard (http://localhost:8230 with the 8230 tunnel) can also fly the drone: Take off, Land, Hold here, Sweep the room, or click the minimap to fly there. Any flight key takes control back.
+This installs keyboard flight, the `/rgb` + `/depth` publisher, the people detector, the "Drone People Detection" window, the dashboard and, if cuVSLAM is installed (below), visual SLAM. Then press **Play**, click once in the viewport, and fly: arrow keys move, **I/K** up/down, **J/L** turn. People show up from about 2.5 to 3 m. Run the line again (while stopped) to restart everything. The dashboard (http://localhost:8230 with the 8230 tunnel) can also fly the drone: Take off, Land, Hold here, Sweep the room, or click the minimap to fly there. Any flight key takes control back.
+
+### One-time: install cuVSLAM for Visual SLAM
+
+The start script runs visual SLAM only if NVIDIA cuVSLAM is installed in the container (it is not part of Isaac Sim, and is lost if the container is recreated). In the **Brev terminal** on the instance:
+
+```bash
+mkdir -p ~/vslam_downloads && cd ~/vslam_downloads
+W=cuvslam-17.0.1+cu12-cp312-abi3-manylinux_2_39_x86_64.whl
+[ -f "$W" ] || curl -sSL -o "$W" "https://github.com/nvidia-isaac/cuVSLAM/releases/download/v17.0.1/cuvslam-17.0.1%2Bcu12-cp312-abi3-manylinux_2_39_x86_64.whl"
+sha256sum "$W"   # a02e41dae6e2b6547a0cad81ff59743e5224a8f23d0c4fd42fac095e4a37ac2b
+docker cp "$W" isim-isaac-sim-1:/tmp/
+docker exec isim-isaac-sim-1 /isaac-sim/python.sh -m pip install --no-deps --target /isaac-sim/pylibs "/tmp/$W"
+```
+
+The download stays in `~/vslam_downloads` on the instance, so after a container rebuild only the last two lines are needed. `run_vslam.sh` adds the CUDA libraries cuVSLAM needs from Isaac Sim's own PyTorch. Check it with `docker exec isim-isaac-sim-1 tail -2 /isaac-sim/vslam.log` after starting (it should say `vslam ready`).
 
 ## 8. Save and back up your work
 

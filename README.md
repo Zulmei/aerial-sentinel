@@ -15,15 +15,16 @@ Isaac Sim 6.0 quadrotor (Iris) with a downward-facing RealSense D455. It detects
 | `start_people_detection.py` | One-line start for everything below: keyboard flight, people detection, the autopilot and the dashboard. |
 | `drone_keyboard_flight.py` | Keyboard flight controller for `/World/iris` (see below). |
 | `drone_autopilot.py` | Runs inside Isaac Sim: take off, land, hold, fly to a point and sweep the room, commanded from the dashboard over `/drone/goal`. |
-| `ros_rgb_publisher.py` | Publishes the drone camera's colour image on `/rgb` (works around a black-image bug, see Notes). |
+| `ros_rgb_publisher.py` | Publishes the drone camera's colour image on `/rgb` (works around a black-image bug, see Notes) and its depth on `/depth` with the same timestamps. |
 | `people_detector_node.py`, `run_people_detector.sh` | ROS 2 node that finds people and measures their distance, and its launcher. |
 | `people_viewer.py` | "Drone People Detection" window inside Isaac Sim showing the annotated image and distances. |
 | `drone_state_publisher.py` | Runs inside Isaac Sim: publishes the drone and camera pose and the people's true positions, and writes the room's floor plan for the dashboard. |
+| `vslam_node.py`, `run_vslam.sh` | Visual SLAM: a ROS 2 node that estimates the camera's position from its colour and depth images with NVIDIA cuVSLAM, and its launcher (see Visual SLAM). |
 | `dashboard_node.py`, `run_dashboard.sh`, `dashboard.html` | The dashboard: a ROS 2 node that places detected people on the floor and serves the web page, its launcher, and the page itself. |
 | `check_camera_pipeline.py` | Diagnostic: attaches rgb/depth annotators to the viewport and reports whether camera data flows. |
 | `fix_stream_ip.sh` | Run on the cloud machine after its public IP changes: points the running web viewer and Isaac Sim's stream at the new IP without a rebuild (`--check` only shows the IPs). |
 | `isaac_mcp.py` | Small MCP server that forwards Python to a running Isaac Sim (`127.0.0.1:8226`). |
-| `ROADMAP.md` | Next steps: the lag investigation, dashboard plans and ideas, and notes on Visual SLAM. |
+| `ROADMAP.md` | Next steps: the lag investigation, dashboard plans and ideas, and Visual SLAM results and next steps. |
 
 The scripts expect to live in `/isaac-sim/` inside the Isaac Sim container, with `drone_project.usd` and `people_static/` next to them.
 
@@ -80,6 +81,14 @@ ssh -N -L 8230:127.0.0.1:8230 <user>@<host>
 How it works: `drone_state_publisher.py` (inside Isaac Sim) publishes the drone pose (`/drone/pose`), the camera pose (`/drone/camera_pose`) and where the people really are (`/people/ground_truth`), all stamped with simulation time. `dashboard_node.py` matches each detection to the camera pose at the same moment, turns the camera-frame point into a floor position (`/people/world_positions`, within 4–8 cm of the true positions in testing), merges repeat sightings into "found" people, and streams the state to the page as server-sent events, with the camera as an MJPEG stream. Nothing extra is installed: it uses Isaac Sim's bundled Python, ROS 2 and OpenCV.
 
 Known rough edges: the camera feed is rotated 90° relative to the minimap (the camera is mounted sideways); the nearest-distance line is jagged when the detector drops people between frames; one person can occasionally be counted twice in "found so far".
+
+## Visual SLAM
+
+`vslam_node.py` works out where the drone's camera is from what it sees, the way a real drone must, instead of being told by the simulation. It uses [NVIDIA cuVSLAM](https://github.com/nvidia-isaac/cuVSLAM) in RGB-D mode: it tracks image features in `/rgb` and takes their distance from `/depth`, and its SLAM part corrects drift when the drone comes back to a place it has seen (loop closure). It publishes the estimated camera pose on `/vslam/camera_pose` and its state on `/vslam/status`. The estimate is placed in the room once, at the drone's starting pose; after that it uses the camera only. The dashboard draws its path in dotted purple on the minimap and compares it with the true camera position in a Visual SLAM panel.
+
+cuVSLAM is not part of Isaac Sim and is not in this repo (its licence limits it to NVIDIA hardware); install it once into the container as described in `RUNBOOK.md`. The start script starts the node when it is installed.
+
+First results (2026-11-12, 2.6 m high): a straight 6.3 m pass ended 26 cm off; a full room sweep (about 30 m) never lost tracking, drifted about 10 cm per metre between loop closures and was pulled back to under 1 cm when it crossed its start; average error over the sweep 33 cm. Tracking takes 2–7 ms per image and no measurable frame rate. The plain grey floor was not a problem; the people and furniture give it enough to track.
 
 ## Notes
 
