@@ -18,7 +18,10 @@ from sensor_msgs.msg import Image, CameraInfo
 from std_msgs.msg import Float32MultiArray
 from vision_msgs.msg import Detection2DArray, Detection2D, ObjectHypothesisWithPose
 
-SCORE_MIN = 0.5        # detector confidence needed for a box to be considered (depth check rejects the false ones)
+SCORE_MIN = 0.2        # detector confidence needed for a box to be considered (depth check rejects the false ones).
+                       # Seen straight from above, a T-posed person scores low as "person" (high as bird/kite); room
+                       # sweep at 2.6 m (2026-11-12): 0.5 found 52%, 0.2 found 64%, both 0 false; 0.1 72% but false
+                       # detections on the wall start (3 in 45 frames)
 DETECT_SCALE = 3       # the 640x400 image is enlarged this much before detection (small, half-size people from ~2.7 m:
                        # 2x found 4 of 8, 3x found 6 of 8; ~40 ms per frame on an L40S)
 PERSON_LABEL = 1       # COCO class id for person
