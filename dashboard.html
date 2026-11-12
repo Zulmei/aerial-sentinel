@@ -13,7 +13,7 @@
     --series-1: #2a78d6; --footprint: rgba(42, 120, 214, 0.14); --footprint-edge: rgba(42, 120, 214, 0.55);
     --near: #184f95; --mid: #2a78d6; --far: #86b6ef; --found: #8a8984; --drone: #0b0b0b;
     --ok: #008300; --warn: #c98500; --gt: rgba(82, 81, 78, 0.45); --miss: #d4560b;
-    --seen-rgb: 30, 140, 90; --trail: #52514e;
+    --seen-rgb: 30, 140, 90; --trail: #52514e; --slam: #8b3fd1;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
@@ -24,7 +24,7 @@
       --series-1: #3987e5; --footprint: rgba(57, 135, 229, 0.18); --footprint-edge: rgba(57, 135, 229, 0.7);
       --near: #cde2fb; --mid: #6da7ec; --far: #2a78d6; --found: #8d8c86; --drone: #f0efec;
       --ok: #3fb950; --warn: #e3a008; --gt: rgba(195, 194, 183, 0.4); --miss: #f0883e;
-      --seen-rgb: 63, 185, 120; --trail: #c3c2b7;
+      --seen-rgb: 63, 185, 120; --trail: #c3c2b7; --slam: #c08cf5;
     }
   }
   :root[data-theme="dark"] {
@@ -35,7 +35,7 @@
     --series-1: #3987e5; --footprint: rgba(57, 135, 229, 0.18); --footprint-edge: rgba(57, 135, 229, 0.7);
     --near: #cde2fb; --mid: #6da7ec; --far: #2a78d6; --found: #8d8c86; --drone: #f0efec;
     --ok: #3fb950; --warn: #e3a008; --gt: rgba(195, 194, 183, 0.4); --miss: #f0883e;
-    --seen-rgb: 63, 185, 120; --trail: #c3c2b7;
+    --seen-rgb: 63, 185, 120; --trail: #c3c2b7; --slam: #c08cf5;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--page); color: var(--text-primary);
@@ -138,6 +138,7 @@
         <span><span class="sw" style="background:rgba(var(--seen-rgb),0.35);border-radius:2px"></span>floor seen (darker = seen more often)</span>
         <span><span class="sw" style="width:14px;height:2px;border-radius:1px;background:var(--trail)"></span>flight trail</span>
         <span><span class="sw" style="border:2px dashed var(--series-1);border-radius:2px"></span>autopilot route (click the map to fly there)</span>
+        <span><span class="sw" style="width:14px;height:2px;border-radius:1px;background:repeating-linear-gradient(90deg,var(--slam) 0 2px,transparent 2px 5px)"></span>visual SLAM path (camera)</span>
       </div>
     </div>
     <div class="panel">
@@ -160,6 +161,18 @@
       <div><div class="label">Missed right now</div><div class="value" id="a-miss">–</div><div class="sub">orange rings on the minimap</div></div>
     </div>
     <div class="note">Every detector image is compared with the simulation's true positions. A detection within 40 cm of a person counts as finding them. People cut off by the image edge are left out. Resets on Stop + Play.</div>
+  </section>
+
+  <section class="panel">
+    <h2>Visual SLAM: where the drone thinks its camera is, compared with where it really is</h2>
+    <div class="acc">
+      <div><div class="label">Tracking</div><div class="value" id="v-state">–</div><div class="sub" id="v-state-sub">cuVSLAM, colour + depth</div></div>
+      <div><div class="label">Error now</div><div class="value"><span id="v-err">–</span><span class="unit">cm</span></div><div class="sub">estimate vs true camera position</div></div>
+      <div><div class="label">Average error</div><div class="value"><span id="v-mean">–</span><span class="unit">cm</span></div><div class="sub" id="v-mean-sub">this run</div></div>
+      <div><div class="label">Loop closures</div><div class="value" id="v-lc">–</div><div class="sub">places recognised again</div></div>
+      <div><div class="label">Tracking time</div><div class="value"><span id="v-ms">–</span><span class="unit">ms</span></div><div class="sub">per image</div></div>
+    </div>
+    <div class="note">The estimate comes from the camera images and depth only. It is placed in the room once, at the drone's starting pose (a real drone knows where it took off); after that no simulation truth is used. Dotted purple line on the minimap. Resets on Stop + Play.</div>
   </section>
 
   <section class="panel">
@@ -215,6 +228,28 @@ function drawTrail(ctx, X, Y) {
   ctx.restore();
 }
 
+function drawSlam(ctx, X, Y) {                                         // visual SLAM: estimated camera path + position
+  const v = state.vslam; if (!v) return;
+  const col = css("--slam"), tr = v.trail;
+  ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.setLineDash([2, 4]);
+  if (tr && tr.length > 1) {
+    const now = tr[tr.length - 1][0];
+    for (let i = 1; i < tr.length; i++) {
+      ctx.globalAlpha = Math.max(0.08, 0.95 * (1 - (now - tr[i][0]) / 90));
+      ctx.beginPath(); ctx.moveTo(X(tr[i - 1][1]), Y(tr[i - 1][2])); ctx.lineTo(X(tr[i][1]), Y(tr[i][2])); ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]); ctx.globalAlpha = 1;
+  if (v.now && v.status.state === "tracking") {
+    const cx = X(v.now.x), cy = Y(v.now.y);
+    ctx.beginPath(); ctx.arc(cx, cy, 5, 0, 2 * Math.PI); ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, 1.5, 0, 2 * Math.PI); ctx.fillStyle = col; ctx.fill();
+    mapHits.push({ x: cx, y: cy, html: `<b>Visual SLAM estimate</b> (camera)<br><span class="k">at</span> (${v.now.x.toFixed(2)}, ${v.now.y.toFixed(2)}), height ${v.now.z.toFixed(2)} m` +
+      (v.now.err != null ? `<br><span class="k">error</span> ${(v.now.err * 100).toFixed(1)} cm` : "") });
+  }
+  ctx.restore();
+}
+
 function drawRoute(ctx, X, Y) {
   const ap = state.autopilot; if (!ap || ap.mode === "manual" || !state.drone) return;
   const pts = ap.mode === "path" ? ap.points : (ap.target ? [ap.target] : []);
@@ -259,6 +294,7 @@ function drawMap() {
   drawCoverage(ctx, X, Y, s);
   if (plan.table) { const [a, b, c, d] = plan.table; ctx.strokeStyle = css("--wall"); ctx.lineWidth = 1; ctx.strokeRect(X(a), Y(d), s * (c - a), s * (d - b)); }
   drawTrail(ctx, X, Y);
+  drawSlam(ctx, X, Y);
   drawRoute(ctx, X, Y);
   if (state.footprint) {
     ctx.beginPath(); state.footprint.forEach(([px, py], i) => i ? ctx.lineTo(X(px), Y(py)) : ctx.moveTo(X(px), Y(py)));
@@ -410,6 +446,22 @@ function render() {
     $("a-false").textContent = a.false_per_frame == null ? "–" : a.false_per_frame.toFixed(2);
     $("a-false-sub").textContent = a.frames ? `per image · ${a.false} in total` : "per image";
     $("a-miss").textContent = (state.gt_status || []).filter(x => x === "miss").length;
+  }
+  const v = state.vslam, cm1 = x => x == null ? "–" : (x * 100).toFixed(1);
+  if (v) {
+    const st = v.status;
+    $("v-state").textContent = st.state === "tracking" ? "tracking" : st.state === "lost" ? "lost" : "starting";
+    $("v-state").style.color = st.state === "tracking" ? "var(--ok)" : st.state === "lost" ? "var(--miss)" : "";
+    $("v-state-sub").textContent = `${st.frames} images` + (st.lost ? ` · ${st.lost} lost, ${st.restarts} restarts` : " · none lost");
+    $("v-err").textContent = cm1(v.now && v.now.err);
+    $("v-mean").textContent = cm1(v.err_mean);
+    $("v-mean-sub").textContent = v.err_max == null ? "this run" : `this run · max ${cm1(v.err_max)}`;
+    $("v-lc").textContent = st.slam ? st.loop_closures : "off";
+    $("v-ms").textContent = st.ms == null ? "–" : st.ms.toFixed(1);
+  } else {
+    $("v-state").textContent = "not running"; $("v-state").style.color = "";
+    $("v-state-sub").textContent = "start vslam_node (run_vslam.sh)";
+    for (const id of ["v-err", "v-mean", "v-lc", "v-ms"]) $(id).textContent = "–";
   }
   $("people-list").textContent = state.detected.length
     ? "In view: " + state.detected.map((d, i) => `#${i + 1} ${d.dist.toFixed(2)} m`).join(" · ") : "Nobody detected in the current image";

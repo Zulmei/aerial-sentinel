@@ -90,13 +90,22 @@ class Dashboard(Node):
         self.pub_goal = self.create_publisher(String, "/drone/goal", 10)
         self.autopilot = None; self.autopilot_wall = 0.0
         self.create_subscription(String, "/drone/autopilot", self.on_autopilot, 10)
+        self.reset_vslam(); self.vslam_status = None; self.vslam_status_wall = 0.0
+        self.create_subscription(PoseStamped, "/vslam/camera_pose", self.on_vslam, 10)
+        self.create_subscription(String, "/vslam/status", self.on_vslam_status, 10)
 
     # ---- inputs -------------------------------------------------------------------------------------------------------
     def reset_if_rewound(self, t):
         """Stop + Play restarts simulation time: start a fresh run (history, found people)."""
         if self.cam_hist and t < self.cam_hist[-1][0] - 0.5:
             self.cam_hist.clear(); self.history.clear(); self.found = []; self.detected = []; self.det_t = None
-            self.reset_accuracy(); self.reset_trail_cover()
+            self.reset_accuracy(); self.reset_trail_cover(); self.reset_vslam()
+
+    def reset_vslam(self):
+        """Visual SLAM estimate vs the true camera position, for the current run."""
+        self.vslam_trail = collections.deque()              # (t, x, y) of the estimated camera position
+        self.vslam_err = []                                 # (t, error m) per estimate
+        self.vslam_now = None                               # newest {"x", "y", "err"}
 
     def reset_trail_cover(self):
         self.trail = collections.deque()                    # (t, x, y, z) of the drone
@@ -150,6 +159,38 @@ class Dashboard(Node):
                 return "goto needs numbers x and y"
         self.pub_goal.publish(String(data=json.dumps(out)))
         return None
+
+    def on_vslam(self, m):
+        t = stamp_s(m.header); p = m.pose.position
+        with self.lock:
+            cam = self.cam_at(t)
+            err = float(math.dist((p.x, p.y, p.z), cam[2])) if cam is not None and abs(cam[0] - t) < 0.02 else None
+            if self.vslam_trail and t < self.vslam_trail[-1][0] - 0.5:
+                self.reset_vslam()
+            if not self.vslam_trail or math.hypot(p.x - self.vslam_trail[-1][1], p.y - self.vslam_trail[-1][2]) >= TRAIL_STEP:
+                self.vslam_trail.append((t, p.x, p.y))
+            while self.vslam_trail and self.vslam_trail[0][0] < t - TRAIL_SECONDS:
+                self.vslam_trail.popleft()
+            if err is not None:
+                self.vslam_err.append((t, err))
+            self.vslam_now = {"x": p.x, "y": p.y, "z": p.z, "err": err, "t": t}
+
+    def on_vslam_status(self, m):
+        try:
+            st = json.loads(m.data)
+        except ValueError:
+            return
+        with self.lock:
+            self.vslam_status = st; self.vslam_status_wall = time.time()
+
+    def vslam_summary(self):
+        if self.vslam_status is None or time.time() - self.vslam_status_wall > 3:
+            return None
+        e = [x for _, x in self.vslam_err]
+        return {"status": self.vslam_status, "now": self.vslam_now,
+                "err_mean": float(np.mean(e)) if e else None, "err_max": float(max(e)) if e else None,
+                "err_last": e[-1] if e else None, "n": len(e),
+                "trail": [[round(t, 2), round(x, 3), round(y, 3)] for t, x, y in self.vslam_trail]}
 
     def on_gt(self, m):
         with self.lock:
@@ -329,6 +370,7 @@ class Dashboard(Node):
                 "trail": [[round(t, 2), round(x, 3), round(y, 3)] for t, x, y, z in self.trail],
                 "coverage": self.coverage(),
                 "autopilot": self.autopilot if time.time() - self.autopilot_wall < 3 else None,
+                "vslam": self.vslam_summary(),
             }
         return state
 
