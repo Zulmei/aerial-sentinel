@@ -129,13 +129,28 @@ Recording
 Detector
 - Rotated-image passes: also run Faster R-CNN on the image turned 90/180/270 deg and merge the boxes (2x enlargement instead of 3x, cut-off 0.3). Room sweep at 2.6 m (2026-11-12, offline on 45 saved frames): 85% found vs 64% now, 0 false, about 1.5x the detector time per frame (~7.5 -> ~5 fps; batching the four views may win some back). Catches people straight below the drone that read as bird/kite (e.g. P2 at the room centre). Test script: /isaac-sim/det_tta.py on the container.
 
-## 3. Visual SLAM (optional, later)
+## 3. Visual SLAM (started 2026-11-12)
 
-[Isaac ROS Visual SLAM](https://github.com/NVIDIA-ISAAC-ROS/isaac_ros_visual_slam) (NVIDIA cuVSLAM) estimates the camera's position from a stereo pair (optionally plus an IMU) and publishes odometry, pose and the transform tree over ROS 2.
+Working: `vslam_node.py` runs NVIDIA cuVSLAM 17.0.1 (the standalone Python package, PyCuVSLAM) in **RGB-D mode** on `/rgb` + `/depth`, with SLAM loop closure on, and the dashboard compares its path with the true camera path.
 
-- **Why:** the drone would work out its own position the way a real drone must, instead of being told by the simulation. The minimap could show estimated vs true position side by side.
-- **Fits:** the RealSense D455 has a stereo pair (its two infrared cameras); Isaac Sim would need to publish them, ideally with an IMU.
-- **Catch:** the camera looks straight down at a mostly plain grey floor; visual SLAM needs visible texture, so tracking may fail. A textured floor or rug, or a forward-angled camera, would likely be needed. Test tracking first.
-- **Setup:** normally runs in NVIDIA's Isaac ROS Docker container with a full ROS 2 install, as one more container next to the existing Isaac Sim and web viewer containers on the instance. Not needed for the dashboard.
+- **Why not Isaac ROS Visual SLAM:** current Isaac ROS needs NVIDIA driver 580+ (release 4.x, ROS 2 Jazzy) or 595+ (release 5, ROS 2 Lyrical); the instance has 565. The standalone cuVSLAM package (CUDA 12 build) runs with it, inside the Isaac Sim container, with Isaac Sim's bundled ROS 2, like the people detector. No extra container.
+- **Why RGB-D first:** it uses the camera and depth image already published, so it costs no extra rendering. A real D455 also gives colour + depth.
+- **Found on the way:** the camera graph's `/depth` came ~4 times per second with stamps ~16 sim-s behind `/rgb`, so images and depth almost never matched. `ros_rgb_publisher.py` now publishes `/depth` with the same stamps (also better for the detector).
+- **The plain floor was not a problem:** people, furniture and walls give enough features at 2.6 m.
+
+Results (2.6 m high, autopilot):
+
+| Test | Tracking | Error |
+|---|---|---|
+| Straight 6.3 m pass (odometry only, offline test) | 408/408 images | 26 cm at the end (4.1% of the path) |
+| Full room sweep, ~30 m, loop closure on | 3055 images, none lost, 10 loop closures | grows ~10 cm per metre on a lane; back to 0.4 cm after a loop closure near the start; 81 cm max, 33 cm average |
+| Hovering | — | under 1 cm |
+
+Cost: 2–7 ms per image on the GPU, no measurable change in simulation fps (13.4 with, 12.4 without, within noise).
+
+Next steps, best first:
+- **Reduce drift:** try synchronous bundle adjustment (`async_sba=False`; the 4% pass used it), stop the ~25% of depth messages that are dropped in transport (larger socket buffers or a smaller encoding), and compare with odometry-only poses.
+- **Stereo + IMU** (`OdometryMode.Inertial`): the D455 model already has `Camera_OmniVision_OV9782_Left/Right` (9.5 cm apart) and `Imu_Sensor`. Needs two more render products (costs fps; raise `DETECT_EVERY` to compensate) and an IMU publisher. Closer to how a real drone does it.
+- **Use the estimate:** let the autopilot fly on the SLAM position instead of the simulation's, with the true position only for scoring.
 
 Isaac ROS in general (GPU-accelerated ROS 2 packages) would mainly matter for a real drone with a Jetson, or if the detector's ~7–8 fps becomes a bottleneck; its detection packages could replace `people_detector_node.py` while the camera topics stay the same.
