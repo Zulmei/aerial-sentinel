@@ -35,6 +35,20 @@ Everything above off at once ≈ 20 fps; bare sim without people ≈ 29 fps.
 
 **Update (same day):** people converted to static meshes (`/isaac-sim/people_static/`, backup before: `drone_project_backup_2026-11-06_before_static_people.usd`). Looks identical, detection works, but **no fps gain**. New measurement with the drone hovering at 2.7 m over people: everything on 9.7 fps, **detector paused 18 fps**, so the detector is the biggest cost while actually flying (the floor-level test understated it).
 
+### Profiled 2026-11-12 (Kit CPU profiler, 150 frames hovering at 2.6 m over the room centre)
+
+Everything on 10 fps (102 ms per frame); detector process stopped 16 fps (64 ms). The detector is a separate process on the same GPU, and two processes on one GPU take turns rather than running together, so Isaac Sim's GPU waits grow while it runs:
+
+| Main-thread time per frame | Detector on | Detector off |
+|---|---|---|
+| Waiting for the previous frame on the GPU ("Synchronize with present thread") | 32 ms | 21 ms |
+| Rendering the camera sensors (of which "GeometryStreaming: Wait for budget") | 32 ms (17) | 18 ms (6) |
+| Physics (PhysXUpdate, mostly waiting on its workers) | 11 ms | 5 ms |
+
+Switched off one at a time (detector running): people deactivated: no change (their cost seen 2026-11-06 only shows with the detector off); main viewport updates off: about +1 fps; orphan second viewport texture (1280x720, no window) and the RealSense asset's 2048x1080 template render product: no change, neither is rendered; geometry streaming off at runtime: no change. Detector in half precision (FP16 autocast): same detections, Isaac 9.6 -> 9.8-10.1 fps, within noise, not kept. CPU is not the limit: 8 vCPUs, half idle, the render thread uses one full core; GPU about 49% busy.
+
+Remaining levers: run the detector less often (frees GPU turns for Isaac Sim), NVIDIA MPS so both processes can use the GPU at once (system change, gain unknown), smaller DETECT_SCALE (costs accuracy).
+
 Fix ideas, best first: run detection less often / at a smaller DETECT_SCALE, publish /rgb every 2nd–3rd frame or without a blocking readback, profile what the people's geometry costs while playing.
 
 Note: Visual SLAM would **not** make the simulation smoother; it adds load (an extra stereo camera pair to render and more GPU work).
