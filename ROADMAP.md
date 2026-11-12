@@ -101,6 +101,9 @@ Controls
 Recording
 - Record runs and replay them on the dashboard
 
+Detector
+- Rotated-image passes: also run Faster R-CNN on the image turned 90/180/270 deg and merge the boxes (2x enlargement instead of 3x, cut-off 0.3). Room sweep at 2.6 m (2026-11-12, offline on 45 saved frames): 85% found vs 64% now, 0 false, about 1.5x the detector time per frame (~7.5 -> ~5 fps; batching the four views may win some back). Catches people straight below the drone that read as bird/kite (e.g. P2 at the room centre). Test script: /isaac-sim/det_tta.py on the container.
+
 ## 3. Visual SLAM (optional, later)
 
 [Isaac ROS Visual SLAM](https://github.com/NVIDIA-ISAAC-ROS/isaac_ros_visual_slam) (NVIDIA cuVSLAM) estimates the camera's position from a stereo pair (optionally plus an IMU) and publishes odometry, pose and the transform tree over ROS 2.
