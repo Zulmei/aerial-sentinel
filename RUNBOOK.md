@@ -99,7 +99,7 @@ With the simulation **stopped**, run in **Window > Script Editor**:
 exec(open("/isaac-sim/start_people_detection.py").read())
 ```
 
-This installs keyboard flight, the `/rgb` + `/depth` + `/imu` publisher, the people detector, the "Drone People Detection" window, the dashboard and, if cuVSLAM is installed (below), visual SLAM. Then press **Play**, click once in the viewport, and fly: arrow keys move, **I/K** up/down, **J/L** turn. People show up from about 2.5 to 3 m. Run the line again (while stopped) to restart everything. The dashboard (http://localhost:8230 with the 8230 tunnel) can also fly the drone: Take off, Land, Hold here, Sweep the room, or click the minimap to fly there. Any flight key takes control back.
+This installs keyboard flight, the `/rgb` + `/depth` + `/imu` publisher, the people detector, the "Drone People Detection" window, the dashboard and, if cuVSLAM is installed (below), visual SLAM. Then press **Play**, click once in the viewport, and fly: arrow keys move, **I/K** up/down, **J/L** turn. People show up from about 2.5 to 3 m. Run the line again (while stopped) to restart everything. The dashboard (http://localhost:8230 with the 8230 tunnel) can also fly the drone: Take off, Land, Hold here, Sweep the room, or click the minimap to fly there. Any flight key takes control back. The autopilot navigates on the drone's own Visual SLAM estimate ("Navigate on: SLAM"); without it (SLAM not started or lost) the drone only hovers, and lands after 10 s. "true position" flies on the simulator's position instead.
 
 ### One-time: install cuVSLAM for Visual SLAM
 

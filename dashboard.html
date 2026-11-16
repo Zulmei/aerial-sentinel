@@ -68,6 +68,8 @@
   .controls button:disabled { opacity: .45; cursor: default; }
   .controls .ap { font-size: 12px; color: var(--text-secondary); margin-left: auto; }
   .controls .ap b { color: var(--text-primary); font-weight: 600; }
+  .controls .navsel { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: var(--text-secondary); }
+  .controls .navsel button { font-size: 12px; padding: 3px 9px; }
   #map { cursor: crosshair; }
   canvas { display: block; width: 100%; }
   #map { aspect-ratio: 1.08; }
@@ -124,6 +126,8 @@
         <button data-cmd="hold">Hold here</button>
         <button data-cmd="sweep">Sweep the room</button>
         <button data-cmd="manual" title="Cancel what the autopilot is doing; the drone hovers and the keyboard flies it">Stop autopilot</button>
+        <span class="navsel" title="Where the autopilot thinks the drone is: its own Visual SLAM estimate, or the simulator's true position (for comparison)">Navigate on
+          <button data-nav="slam">SLAM</button><button data-nav="truth">true position</button></span>
         <span class="ap" id="ap-status">autopilot not running</span>
       </div>
       <canvas id="map"></canvas>
@@ -256,7 +260,8 @@ function drawRoute(ctx, X, Y) {
   if (!pts.length) return;
   const col = css("--series-1");
   ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
-  ctx.beginPath(); ctx.moveTo(X(state.drone.x), Y(state.drone.y));
+  const from = ap.nav_xy || [state.drone.x, state.drone.y];           // where the autopilot thinks the drone is
+  ctx.beginPath(); ctx.moveTo(X(from[0]), Y(from[1]));
   for (const [px, py] of pts) ctx.lineTo(X(px), Y(py));
   ctx.stroke(); ctx.setLineDash([]);
   const [tx, ty] = pts[0];                                             // next target: crosshair ring
@@ -358,14 +363,19 @@ async function send(cmd) {
   } catch (err) { apNote = "could not reach the dashboard node"; }
   apNoteT = Date.now(); render();
 }
-document.querySelectorAll(".controls button").forEach(b => b.addEventListener("click", () => send({ cmd: b.dataset.cmd })));
+document.querySelectorAll(".controls button[data-cmd]").forEach(b => b.addEventListener("click", () => send({ cmd: b.dataset.cmd })));
+document.querySelectorAll(".controls button[data-nav]").forEach(b => b.addEventListener("click", () => send({ cmd: "nav", source: b.dataset.nav })));
 function renderAutopilot() {
   const ap = state && state.autopilot, el = $("ap-status");
   const noteFresh = apNote && Date.now() - apNoteT < 5000;
   if (noteFresh) { el.innerHTML = `<span style="color:var(--miss)">${apNote}</span>`; return; }
   if (!ap) { el.textContent = "autopilot not running (run start_people_detection.py again)"; return; }
   const left = ap.mode === "path" && ap.points.length > 1 ? ` · ${ap.points.length} waypoints left` : "";
-  el.innerHTML = `${ap.mode === "manual" ? "keyboard" : "autopilot"}: <b>${ap.msg}</b>${left}${ap.playing ? "" : " · sim not playing"}`;
+  document.querySelectorAll(".controls button[data-nav]").forEach(b => b.classList.toggle("primary", b.dataset.nav === (ap.nav || "truth")));
+  const nav = ap.nav === "slam" ? (ap.nav_ok ? " · on SLAM"
+      : `<span style="color:var(--miss)"> · no SLAM position${ap.lost_s != null ? ` for ${ap.lost_s.toFixed(0)} s (lands at 10 s)` : ap.mode === "manual" ? "" : ": hovering until it starts"}</span>`)
+    : " · on the true position";
+  el.innerHTML = `${ap.mode === "manual" ? "keyboard" : "autopilot"}: <b>${ap.msg}</b>${left}${nav}${ap.playing ? "" : " · sim not playing"}`;
 }
 
 // ---------- chart ----------
