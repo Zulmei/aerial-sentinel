@@ -131,7 +131,7 @@ Detector
 
 ## 3. Visual SLAM (started 2026-11-12)
 
-Working: `vslam_node.py` runs NVIDIA cuVSLAM 17.0.1 (the standalone Python package, PyCuVSLAM) in **RGB-D + IMU mode** (since 2026-11-15; Multisensor mode) on `/rgb` + `/depth` + `/imu`, with SLAM loop closure on, and the dashboard compares its path with the true camera path. It starts once the depth image shows the drone is in the air (median depth over 1 m). `VSLAM_IMU=0` goes back to RGB-D only.
+Working: `vslam_node.py` runs NVIDIA cuVSLAM 17.0.1 (the standalone Python package, PyCuVSLAM) in **RGB-D mode** on `/rgb` + `/depth`, with SLAM loop closure on, and the dashboard compares its path with the true camera path. It starts once the depth image shows the drone is in the air (median depth over 1 m). The IMU mode (RGB-D + IMU, below) is available with `VSLAM_IMU=1` but is off by default: it levels the estimate but made the position over the floor worse on some flights (see "Navigation accuracy" below).
 
 - **Why not Isaac ROS Visual SLAM:** current Isaac ROS needs NVIDIA driver 580+ (release 4.x, ROS 2 Jazzy) or 595+ (release 5, ROS 2 Lyrical); the instance has 565. The standalone cuVSLAM package (CUDA 12 build) runs with it, inside the Isaac Sim container, with Isaac Sim's bundled ROS 2, like the people detector. No extra container.
 - **Why RGB-D first:** it uses the camera and depth image already published, so it costs no extra rendering. A real D455 also gives colour + depth.
@@ -171,8 +171,8 @@ Next steps, best first:
 - **Slow-down over time:** in a long run (2026-11-12) the node's time per image grew to 300–400 ms after ~6000 images (map growth?). Check with a few sweeps in a row.
 - **Stereo + IMU** (`OdometryMode.Inertial`): the D455 model already has `Camera_OmniVision_OV9782_Left/Right` (9.5 cm apart). Needs two more render products (costs fps; raise `DETECT_EVERY` to compensate). Closer to how a real drone does it.
 - ~~Use the estimate~~: done 2026-11-15, see "Navigating on SLAM" below.
-- **Live accuracy vs replay:** live runs vary more (17-38 cm mean) than replays of a recorded sweep (17-20 cm). Live loses ~15% of image pairs in transport; replays with IMU have not been tested with dropped frames yet.
-- **Wall margin on SLAM:** `AP_WALL_MARGIN` (1.1 m) was sized for an exact position; with up to ~0.9 m SLAM error the drone came within ~0.3 m of the outer wall line in a corner (no collision). Consider a larger margin when navigating on SLAM, or slowing down near walls.
+- ~~Live accuracy vs replay~~ and ~~wall margin on SLAM~~: done, see "Navigation accuracy" below.
+- **RGB-D time per image:** live RGB-D SLAM averaged ~35 ms per image during sweeps with stretches of ~100-130 ms (IMU mode stayed at 7-13 ms; on 2026-11-12 RGB-D grew to 300-400 ms after ~6000 images). While it lags, its positions reach the autopilot late (older than 0.5 s = not used: the drone hovers). Profile it over a long flight; levers: fewer features / smaller images, `MulticameraMode.Performance`, or limiting the SLAM map.
 
 Isaac ROS in general (GPU-accelerated ROS 2 packages) would mainly matter for a real drone with a Jetson, or if the detector's ~7–8 fps becomes a bottleneck; its detection packages could replace `people_detector_node.py` while the camera topics stay the same.
 
@@ -191,3 +191,22 @@ Two room sweeps in a row, navigated on SLAM only: both completed, nothing lost, 
 | 2 (straight after) | 38 cm average | 89 cm | 13–83 cm |
 
 The autopilot follows the estimate closely; the error is SLAM's own (it reported 29 cm average for sweep 1, vs 17 cm in the earlier hands-off run: run-to-run variation). SLAM time per image grew from 7 to 13 ms by 6200 images (the 300-400 ms seen on 2026-11-12 did not happen).
+
+### Navigation accuracy: IMU off, wider wall margin (2026-11-15)
+
+Flying on SLAM with the IMU on, the live error was about twice the replays' (34-38 cm mean, 82-89 cm max vs 17-20 cm). Found by testing, in this order:
+
+- **Not the dropped frames:** replays with 10-25% of image pairs dropped (also in bursts; the IMU still delivered, as live) were no worse.
+- **Not the live node:** a live flight was recorded (`rec_live_slamnav1`) and replayed offline with the same settings: same or worse error (37-46 cm). That flight, flown on SLAM with a wider margin, is simply harder than the first recording (flown on the true position).
+- **The IMU:** on that flight the IMU made the position over the floor much worse at every weight. Horizontal error, which is all the autopilot uses (its height comes from the flight controller):
+
+| Flight (replay, 3 runs) | RGB-D only | RGB-D + IMU x3000 | x10000 | x30000 |
+|---|---|---|---|---|
+| `rec_sweep3` (flown on the true position) | 25-33 cm (max 60-77) | 14-23 (max 38-64) | 12-15 (max 38-47) | 15-19 (max 34-39) |
+| `rec_live_slamnav1` (flown on SLAM) | 14-22 cm (max 35-53) | 43-55 (max 115-180) | 52-54 (max 122-142) | 33-60 (max 94-170) |
+
+The IMU data itself was checked against the true motion on both flights and is clean. So the IMU is off by default (`VSLAM_IMU=0`); RGB-D's height drifts (~3 deg tilt, 20-40 cm height error), which only affects the dashboard's 3D error. Synchronous optimisation (`VSLAM_SYNC=1`) made results repeatable in replays but stalled the live tracker (128 ms per image), so the background mode stays the default.
+
+The SLAM wall margin is now 1.7 m (`AP_WALL_MARGIN_SLAM`; 1.1 m on the true position), adding 0.6 m for the estimate's error; at 2.7 m the camera still sees ~1.7 m to the side, so the floor along the walls stays covered.
+
+**Live, two sweeps in a row on RGB-D SLAM:** 25 / 28 cm average position error, 53 / 65 cm max, waypoints reached within 9-67 cm (with the IMU: 34 / 38 cm, 82 / 89 cm, 13-83 cm).
