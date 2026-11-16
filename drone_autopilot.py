@@ -35,7 +35,10 @@ AP_KP = 0.9             # 1/s: horizontal speed per m of position error
 AP_VZ = 0.7             # m/s: climb / descent speed
 AP_REACHED = 0.2        # m: a waypoint counts as reached this close
 AP_WALL_MARGIN = 1.1    # m: targets are kept this far inside the room's outer bounds (clears the 0.8 m corner
-                        # pillars plus the drone's own size)
+                        # pillars plus the drone's own size) when the position is exact (navigating on the true position)
+AP_WALL_MARGIN_SLAM = 1.7   # m: the same when navigating on SLAM: + 0.6 m for the estimate's error (RGB-D replays,
+                            # horizontal: 18-29 cm mean, 44-67 cm max). The camera still sees the walls (+-1.7 m across
+                            # a lane at 2.7 m high).
 AP_SWEEP_LANE = 2.4     # m: spacing of the sweep's lanes (one 2.7 m image is ~3.4 m across its short side)
 AP_NAV_STALE = 0.5      # s (sim): a SLAM position older than this is not used
 AP_LOST_LAND = 10.0     # s (sim): in the air without a SLAM position for this long -> land where it is
@@ -53,7 +56,9 @@ def _quat_R(x, y, z, w):
 def _make_autopilot():
     plan = json.load(open("/isaac-sim/dashboard_floorplan.json"))
     bx0, by0, bx1, by1 = plan["bounds"]
-    lim = (bx0 + AP_WALL_MARGIN, by0 + AP_WALL_MARGIN, bx1 - AP_WALL_MARGIN, by1 - AP_WALL_MARGIN)
+    lims = {src: (bx0 + mg, by0 + mg, bx1 - mg, by1 - mg)
+            for src, mg in (("truth", AP_WALL_MARGIN), ("slam", AP_WALL_MARGIN_SLAM))}
+    lim_now = lambda: lims[st["nav"]]                             # st is defined below
 
     if not rclpy.ok():
         rclpy.init()
@@ -101,10 +106,12 @@ def _make_autopilot():
         return (*slam["xy"], slam["yaw"])
 
     def clamp_xy(x, y):
+        lim = lim_now()
         return (min(max(float(x), lim[0]), lim[2]), min(max(float(y), lim[1]), lim[3]))
 
     def sweep_points():
         """Back-and-forth lanes along x, covering the room from the low-y side to the high-y side."""
+        lim = lim_now()
         pts, y, flip = [], lim[1], False
         while y <= lim[3] + 1e-6:
             row = [(lim[0], y), (lim[2], y)]
@@ -123,6 +130,7 @@ def _make_autopilot():
             if cmd == "nav":
                 if g.get("source") in ("slam", "truth"):
                     st["nav"] = g["source"]; st["lost_since"] = None
+                    st["points"] = [clamp_xy(px, py) for px, py in st["points"]]
                     if st["mode"] in ("hold", "land"):
                         st["hold"] = None                          # re-taken from the new source
                 return
@@ -216,7 +224,7 @@ def _make_autopilot():
                     "mode": st["mode"], "msg": st["msg"], "playing": tl.is_playing(),
                     "target": [round(tgt[0], 3), round(tgt[1], 3)] if tgt else None, "goal_z": st["goal_z"],
                     "points": [[round(px, 3), round(py, 3)] for px, py in st["points"]][:200],
-                    "limits": [round(v, 3) for v in lim], "nav": st["nav"],
+                    "limits": [round(v, 3) for v in lim_now()], "nav": st["nav"],
                     "nav_ok": st["nav_xy"] is not None,
                     "nav_xy": [round(v, 3) for v in st["nav_xy"]] if st["nav_xy"] else None,
                     "lost_s": round(st["lost_s"], 1) if st["lost_since"] is not None else None})))
@@ -231,7 +239,7 @@ def _make_autopilot():
         try: node.destroy_node()
         except Exception: pass
 
-    return {"st": st, "close": close, "node": node, "limits": lim, "sweep_points": sweep_points, "slam": slam}
+    return {"st": st, "close": close, "node": node, "limits": lims, "sweep_points": sweep_points, "slam": slam}
 
 
 drone_autopilot = _make_autopilot()

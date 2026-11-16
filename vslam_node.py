@@ -10,10 +10,15 @@
 # How: cuVSLAM tracks image features with the depth image giving their distance (visual odometry), and its SLAM part
 # keeps a map of what it has seen and corrects drift when the drone comes back to a place it knows (loop closure).
 # If tracking is lost the tracker is restarted from the last good estimate (no ground truth is used for that).
-# IMU (cuVSLAM Multisensor mode): keeps the estimate level - without it roll/pitch drift tilted the path and the height
+# IMU (cuVSLAM Multisensor mode, VSLAM_IMU=1; OFF by default): keeps the estimate level - without it roll/pitch drift tilted the path and the height
 # was off by up to ~1 m. The IMU is weighted weakly (VSLAM_IMU_NOISE = 3000 x a typical IMU's noise): trusted fully,
 # cuVSLAM's position slid sideways by metres and loop closure failed (replays of a recorded sweep, 2026-11-15:
 # RGB-D 31-34 cm mean error, 2.4 deg tilt; IMU x3000 17-20 cm, 0.6 deg; IMU x1 23-176 cm, run to run).
+# But on a second flight (flown on SLAM, 2026-11-15) the IMU made the position over the floor much WORSE (horizontal
+# error 33-60 cm mean, up to 1.8 m, at every IMU weight) while RGB-D alone gave 18 cm (max 44 cm), and RGB-D was also
+# fine on the first flight (29 cm, max 67 cm). The IMU data was checked and is clean in both. Navigation only needs the
+# horizontal position (the height comes from the flight controller), so RGB-D alone is the default: it is repeatable
+# and has the smaller worst case. Its height drifts (tilt ~3 deg), which only matters for the dashboard's 3D error.
 # Start: tracking begins only when the depth image says the drone is in the air (median depth > VSLAM_START_DEPTH);
 # on the ground the camera sits a few cm above the floor and the tracker starts badly in every mode.
 import json, os, time
@@ -26,9 +31,14 @@ from std_msgs.msg import String
 import cuvslam as cv
 
 USE_SLAM = os.environ.get("VSLAM_SLAM", "1") == "1"   # loop closure on top of visual odometry
+# VSLAM_SYNC=1: bundle adjustment and loop closure inside each track() call instead of in background threads. That
+# made the IMU mode repeatable in replays, but live it stalled the tracker during flight (128 ms per image on average,
+# vs ~8 ms) so its positions arrived late. Without the IMU the background mode is as accurate (replays 2026-11-15,
+# horizontal error 14-28 cm mean / 35-77 cm max on two flights), so it is the default.
+SYNC = os.environ.get("VSLAM_SYNC", "0") == "1"
 DEPTH_SCALE = 1000.0                                  # depth is handed to cuVSLAM as uint16 millimetres
 OPT = np.diag([1.0, -1.0, -1.0])                      # optical frame (x right, y down, z forward) <-> USD camera frame
-USE_IMU = os.environ.get("VSLAM_IMU", "1") == "1"
+USE_IMU = os.environ.get("VSLAM_IMU", "0") == "1"   # off by default since 2026-11-15, see the header
 IMU_NOISE = float(os.environ.get("VSLAM_IMU_NOISE", "3000"))     # scale on the noise model below (see header)
 IMU_RATE = 60.0                                                  # one sample per physics step
 START_DEPTH = float(os.environ.get("VSLAM_START_DEPTH", "1.0"))  # m, median depth needed to start tracking
@@ -91,7 +101,7 @@ class VSlam(Node):
         self.pub_status = self.create_publisher(String, "/vslam/status", 10)
         self.create_timer(0.5, self.publish_status)
         self.get_logger().info(f"vslam ready (cuVSLAM {cv.get_version()[0]}, RGB-D{' + IMU x' + str(IMU_NOISE) + ' noise' if USE_IMU else ''}, "
-                               f"loop closure {'on' if USE_SLAM else 'off'}, start at depth > {START_DEPTH} m)")
+                               f"loop closure {'on' if USE_SLAM else 'off'}, {'synchronous' if SYNC else 'background'} optimisation, start at depth > {START_DEPTH} m)")
 
     def on_extr(self, m):
         self.rig_from_imu = np.array(json.loads(m.data)["rig_from_imu"], dtype=float)
@@ -132,7 +142,7 @@ class VSlam(Node):
         imus = []
         if self.trk_imu:
             odom = cv.Tracker.OdometryConfig(
-                odometry_mode=cv.Tracker.OdometryMode.Multisensor, async_sba=True,
+                odometry_mode=cv.Tracker.OdometryMode.Multisensor, async_sba=not SYNC,
                 multisensor_settings=cv.Tracker.OdometryMultisensorSettings(
                     depth_camera_ids=[0], depth_scale_factor=DEPTH_SCALE, enable_depth_stereo_tracking=False))
             M = self.rig_from_imu; n = IMU_NOISE
@@ -143,9 +153,9 @@ class VSlam(Node):
             self.imu_buf = [s for s in self.imu_buf if s[0] >= t]   # older samples belong before this tracker's start
         else:
             odom = cv.Tracker.OdometryConfig(
-                odometry_mode=cv.Tracker.OdometryMode.RGBD, async_sba=True,
+                odometry_mode=cv.Tracker.OdometryMode.RGBD, async_sba=not SYNC,
                 rgbd_settings=cv.Tracker.OdometryRGBDSettings(depth_scale_factor=DEPTH_SCALE, depth_camera_id=0))
-        slam = cv.Tracker.SlamConfig(sync_mode=False) if USE_SLAM else None
+        slam = cv.Tracker.SlamConfig(sync_mode=SYNC) if USE_SLAM else None
         self.trk = cv.Tracker(cv.Rig(cameras=[cam], imus=imus), odom, slam)
         self.st["imu"] = self.trk_imu
         self.trk_t = None           # time of the last frame this tracker tracked
