@@ -164,12 +164,30 @@ Cost: 2–7 ms per image on the GPU, no measurable change in simulation fps (13.
 
 Trusted fully, the IMU levels the path perfectly but cuVSLAM's position then slides sideways by metres and loop closure stops working; a higher IMU rate (interpolated to 240/480 Hz) did not change that. Weighted weakly (`VSLAM_IMU_NOISE`, default 3000) it keeps the levelling and the loop closures. Starting on the ground fails in every mode (camera a few cm above the floor: ~120 lost images, ~16° tilt), hence the start once airborne.
 
-**Live** full sweep with the node (2026-11-15): 3282 images, none lost, 10 loop closures, **17 cm average, 38 cm max** (RGB-D only, 2026-11-12: 33 cm average, 81 cm max), 9 ms per image.
+**Live** full sweep with the node (2026-11-15, autopilot on the true position): 3282 images, none lost, 10 loop closures, **17 cm average, 38 cm max** (RGB-D only, 2026-11-12: 33 cm average, 81 cm max), 9 ms per image.
 
 Next steps, best first:
 - ~~Reduce drift~~: done with the IMU (above). Bundle adjustment mode and dropped frames were tested and do not matter.
 - **Slow-down over time:** in a long run (2026-11-12) the node's time per image grew to 300–400 ms after ~6000 images (map growth?). Check with a few sweeps in a row.
 - **Stereo + IMU** (`OdometryMode.Inertial`): the D455 model already has `Camera_OmniVision_OV9782_Left/Right` (9.5 cm apart). Needs two more render products (costs fps; raise `DETECT_EVERY` to compensate). Closer to how a real drone does it.
-- **Use the estimate:** let the autopilot fly on the SLAM position instead of the simulation's, with the true position only for scoring.
+- ~~Use the estimate~~: done 2026-11-15, see "Navigating on SLAM" below.
+- **Live accuracy vs replay:** live runs vary more (17-38 cm mean) than replays of a recorded sweep (17-20 cm). Live loses ~15% of image pairs in transport; replays with IMU have not been tested with dropped frames yet.
+- **Wall margin on SLAM:** `AP_WALL_MARGIN` (1.1 m) was sized for an exact position; with up to ~0.9 m SLAM error the drone came within ~0.3 m of the outer wall line in a corner (no collision). Consider a larger margin when navigating on SLAM, or slowing down near walls.
 
 Isaac ROS in general (GPU-accelerated ROS 2 packages) would mainly matter for a real drone with a Jetson, or if the detector's ~7–8 fps becomes a bottleneck; its detection packages could replace `people_detector_node.py` while the camera topics stay the same.
+
+### Navigating on SLAM (2026-11-15)
+
+The autopilot (`drone_autopilot.py`) now navigates on the drone's own Visual SLAM estimate by default: where it is and which way it faces come from `/vslam/camera_pose` (converted from the camera to the body), not from the simulator. The simulator's true position is only used for scoring on the dashboard. The dashboard's **Navigate on: SLAM / true position** switch flips back for comparison.
+
+- **Still on the simulator:** the flight controller underneath (`drone_keyboard_flight.py`: tilt, speed and height hold), like a real drone's flight controller with its own IMU, optical flow and barometer; and the height the autopilot climbs / lands to. SLAM's start is placed in the room once, at take-off (a real drone knows where it took off).
+- **Without a SLAM position** (on the ground before SLAM starts, or lost / not arriving for 0.5 s): no sideways movement, it hovers; after 10 s in the air like that it lands where it is (`AP_LOST_LAND`). The dashboard shows a warning with the time. Take-off climbs straight up and holds where SLAM first gets a fix.
+
+Two room sweeps in a row, navigated on SLAM only: both completed, nothing lost, no collisions.
+
+| Sweep | Position error (estimate vs true) | Max | True position vs waypoint on arrival |
+|---|---|---|---|
+| 1 | 34 cm average | 82 cm | 21–77 cm |
+| 2 (straight after) | 38 cm average | 89 cm | 13–83 cm |
+
+The autopilot follows the estimate closely; the error is SLAM's own (it reported 29 cm average for sweep 1, vs 17 cm in the earlier hands-off run: run-to-run variation). SLAM time per image grew from 7 to 13 ms by 6200 images (the 300-400 ms seen on 2026-11-12 did not happen).

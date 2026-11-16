@@ -11,7 +11,7 @@
 #                                        the drone's flight trail and the coverage grid (floor the detector has seen)
 #      http://127.0.0.1:8230/camera.mjpg annotated camera feed (MJPEG)
 #      http://127.0.0.1:8230/floorplan.json
-#      POST http://127.0.0.1:8230/cmd     JSON {"cmd": "takeoff" | "land" | "hold" | "goto" | "sweep" | "manual", ...}
+#      POST http://127.0.0.1:8230/cmd     JSON {"cmd": "takeoff" | "land" | "hold" | "goto" | "sweep" | "manual" | "nav", ...}
 #                                        passed on to drone_autopilot.py as /drone/goal (std_msgs/String)
 # Reach it from the Mac with an SSH tunnel for port 8230.
 import base64, bisect, collections, json, math, os, threading, time
@@ -32,7 +32,7 @@ MERGE_RADIUS = 0.35      # m: a detection this close to an already found person 
 HISTORY_SECONDS = 60.0   # sim seconds of nearest-distance history kept for the chart
 PERSON_MID_HEIGHT = 0.42 # m: point on a (half-size, ~0.85 m) person used to decide whether they are in view
 EVENT_PERIOD = 0.2       # s between /events updates
-COMMANDS = ("takeoff", "land", "hold", "goto", "sweep", "manual")
+COMMANDS = ("takeoff", "land", "hold", "goto", "sweep", "manual", "nav")
 MATCH_RADIUS = 0.4       # m: a detection this close (on the floor plan) to a true person counts as finding them
 EDGE_MARGIN_PX = 20      # accuracy only counts people whose middle is at least this far inside the image edge
                          # (someone cut off by the edge is not a fair miss)
@@ -157,6 +157,10 @@ class Dashboard(Node):
                 out["x"], out["y"] = float(g["x"]), float(g["y"])
             except (KeyError, TypeError, ValueError):
                 return "goto needs numbers x and y"
+        if cmd == "nav":
+            if g.get("source") not in ("slam", "truth"):
+                return "nav needs source slam or truth"
+            out["source"] = g["source"]
         self.pub_goal.publish(String(data=json.dumps(out)))
         return None
 
