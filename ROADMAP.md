@@ -131,7 +131,7 @@ Detector
 
 ## 3. Visual SLAM (started 2026-11-12)
 
-Working: `vslam_node.py` runs NVIDIA cuVSLAM 17.0.1 (the standalone Python package, PyCuVSLAM) in **RGB-D mode** on `/rgb` + `/depth`, with SLAM loop closure on, and the dashboard compares its path with the true camera path.
+Working: `vslam_node.py` runs NVIDIA cuVSLAM 17.0.1 (the standalone Python package, PyCuVSLAM) in **RGB-D + IMU mode** (since 2026-11-15; Multisensor mode) on `/rgb` + `/depth` + `/imu`, with SLAM loop closure on, and the dashboard compares its path with the true camera path. It starts once the depth image shows the drone is in the air (median depth over 1 m). `VSLAM_IMU=0` goes back to RGB-D only.
 
 - **Why not Isaac ROS Visual SLAM:** current Isaac ROS needs NVIDIA driver 580+ (release 4.x, ROS 2 Jazzy) or 595+ (release 5, ROS 2 Lyrical); the instance has 565. The standalone cuVSLAM package (CUDA 12 build) runs with it, inside the Isaac Sim container, with Isaac Sim's bundled ROS 2, like the people detector. No extra container.
 - **Why RGB-D first:** it uses the camera and depth image already published, so it costs no extra rendering. A real D455 also gives colour + depth.
@@ -148,9 +148,28 @@ Results (2.6 m high, autopilot):
 
 Cost: 2–7 ms per image on the GPU, no measurable change in simulation fps (13.4 with, 12.4 without, within noise).
 
+### Adding the IMU (2026-11-15)
+
+**Why:** the RGB-D estimate drifted in roll/pitch (2026-11-12): while the drone tilted to accelerate the estimate tilted with it, but kept ~6° after the drone levelled, building up to ~11°. That tilted the whole path, so almost all of the error was height (±90 cm); yaw (0.2–2°) and scale (1.006) were fine. Offline replays with synchronous/asynchronous bundle adjustment, SLAM on/off, no motion model, the "moderate" mode and 40% dropped frames gave no improvement (55–78 cm mean). Gravity measured by an IMU fixes roll/pitch directly.
+
+**How:** `ros_rgb_publisher.py` also publishes the RealSense model's `Imu_Sensor` on `/imu` (one sample per physics step, 60 Hz sim time, same stamp as the images, RELIABLE so no samples are lost when images are) and the camera←IMU transform once on the latched `/imu/extrinsics`. `vslam_node.py` hands cuVSLAM every IMU sample up to each image before tracking it. Checked first: the simulated IMU matches the true motion (acceleration correlation 0.997, no lag, no bias).
+
+**Offline replays** of a recorded 38 m room sweep with IMU (`rec_sweep3`; from 2.5 m high; 3 runs each, because cuVSLAM gives different results on the same input):
+
+| Mode | Mean error | Max error | Tilt error | Height error | Loop closures |
+|---|---|---|---|---|---|
+| RGB-D only | 31–34 cm | 79–95 cm | 2.4° | 16–24 cm | 10/10 |
+| RGB-D + IMU, IMU trusted fully (realistic noise model) | 23–176 cm | up to 3.4 m | 0.2° | 1–2 cm | often 0 |
+| **RGB-D + IMU, noise model × 3000 (used)** | **17–20 cm** | **~40 cm** | **0.6°** | **~4 cm** | **10/10** |
+
+Trusted fully, the IMU levels the path perfectly but cuVSLAM's position then slides sideways by metres and loop closure stops working; a higher IMU rate (interpolated to 240/480 Hz) did not change that. Weighted weakly (`VSLAM_IMU_NOISE`, default 3000) it keeps the levelling and the loop closures. Starting on the ground fails in every mode (camera a few cm above the floor: ~120 lost images, ~16° tilt), hence the start once airborne.
+
+**Live** full sweep with the node (2026-11-15): 3282 images, none lost, 10 loop closures, **17 cm average, 38 cm max** (RGB-D only, 2026-11-12: 33 cm average, 81 cm max), 9 ms per image.
+
 Next steps, best first:
-- **Reduce drift:** try synchronous bundle adjustment (`async_sba=False`; the 4% pass used it), stop the ~25% of depth messages that are dropped in transport (larger socket buffers or a smaller encoding), and compare with odometry-only poses.
-- **Stereo + IMU** (`OdometryMode.Inertial`): the D455 model already has `Camera_OmniVision_OV9782_Left/Right` (9.5 cm apart) and `Imu_Sensor`. Needs two more render products (costs fps; raise `DETECT_EVERY` to compensate) and an IMU publisher. Closer to how a real drone does it.
+- ~~Reduce drift~~: done with the IMU (above). Bundle adjustment mode and dropped frames were tested and do not matter.
+- **Slow-down over time:** in a long run (2026-11-12) the node's time per image grew to 300–400 ms after ~6000 images (map growth?). Check with a few sweeps in a row.
+- **Stereo + IMU** (`OdometryMode.Inertial`): the D455 model already has `Camera_OmniVision_OV9782_Left/Right` (9.5 cm apart). Needs two more render products (costs fps; raise `DETECT_EVERY` to compensate). Closer to how a real drone does it.
 - **Use the estimate:** let the autopilot fly on the SLAM position instead of the simulation's, with the true position only for scoring.
 
 Isaac ROS in general (GPU-accelerated ROS 2 packages) would mainly matter for a real drone with a Jetson, or if the detector's ~7–8 fps becomes a bottleneck; its detection packages could replace `people_detector_node.py` while the camera topics stay the same.

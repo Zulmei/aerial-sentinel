@@ -172,7 +172,7 @@
       <div><div class="label">Loop closures</div><div class="value" id="v-lc">–</div><div class="sub">places recognised again</div></div>
       <div><div class="label">Tracking time</div><div class="value"><span id="v-ms">–</span><span class="unit">ms</span></div><div class="sub">per image</div></div>
     </div>
-    <div class="note">The estimate comes from the camera images and depth only. It is placed in the room once, at the drone's starting pose (a real drone knows where it took off); after that no simulation truth is used. Dotted purple line on the minimap. Resets on Stop + Play.</div>
+    <div class="note">The estimate comes from the camera images, depth and the IMU (which keeps it level). It starts once the drone is in the air and is placed in the room once, at that pose (a real drone knows where it took off); after that no simulation truth is used. Dotted purple line on the minimap. Resets on Stop + Play.</div>
   </section>
 
   <section class="panel">
@@ -450,9 +450,11 @@ function render() {
   const v = state.vslam, cm1 = x => x == null ? "–" : (x * 100).toFixed(1);
   if (v) {
     const st = v.status;
-    $("v-state").textContent = st.state === "tracking" ? "tracking" : st.state === "lost" ? "lost" : "starting";
+    $("v-state").textContent = st.state === "tracking" ? "tracking" : st.state === "lost" ? "lost"
+      : st.state === "waiting for take-off" ? "after take-off" : "starting";
     $("v-state").style.color = st.state === "tracking" ? "var(--ok)" : st.state === "lost" ? "var(--miss)" : "";
-    $("v-state-sub").textContent = `${st.frames} images` + (st.lost ? ` · ${st.lost} lost, ${st.restarts} restarts` : " · none lost");
+    $("v-state-sub").textContent = (st.imu ? "colour + depth + IMU · " : "colour + depth · ") + `${st.frames} images`
+      + (st.lost ? ` · ${st.lost} lost, ${st.restarts} restarts` : " · none lost");
     $("v-err").textContent = cm1(v.now && v.now.err);
     $("v-mean").textContent = cm1(v.err_mean);
     $("v-mean-sub").textContent = v.err_max == null ? "this run" : `this run · max ${cm1(v.err_max)}`;
