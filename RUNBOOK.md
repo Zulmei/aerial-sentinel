@@ -233,6 +233,61 @@ ssh -F ~/.brev/ssh_config -o ControlMaster=no -N -L 8230:127.0.0.1:8230 <INSTANC
 
 The dashboard log is `/isaac-sim/dashboard.log` inside the container.
 
+## 12. Optional: run the detector on the Jetson Nano
+
+The people detector can run on a Jetson Nano 4 GB (the original Nano, JetPack 4.6.1) acting as the drone's onboard computer. Brev keeps the sim, depth check, SLAM and dashboard. Results and design: `ROADMAP.md` section 4.
+
+### One-time setup (Nano)
+
+1. Copy the setup script from the Mac and run it on the Nano. It enables Docker without sudo, MAXN power with max clocks, a 4 GB swap file and headless boot. Then reboot:
+
+```
+scp nano_setup.sh <NANO_USER>@<NANO_IP>:~/
+ssh -t <NANO_USER>@<NANO_IP> 'sudo bash ~/nano_setup.sh && sudo reboot'
+```
+
+2. On the Nano, pull NVIDIA's container and make the data folder:
+
+```
+docker pull dustynv/jetson-inference:r32.7.1
+mkdir -p ~/ji/data/yolo
+```
+
+3. Export YOLOv8n to ONNX on the Brev instance (in a throwaway container; newer PyTorch needs `onnxscript`, so it is pinned):
+
+```
+mkdir -p ~/yolo_export && docker run --rm -v ~/yolo_export:/w -w /w python:3.11-slim bash -c "apt-get update -qq && apt-get install -y -qq libgl1 libglib2.0-0 >/dev/null; pip install -q torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cpu; pip install -q ultralytics==8.3.40 onnx==1.17.0 onnxslim onnxruntime; yolo export model=yolov8n.pt format=onnx opset=12 simplify=True imgsz=832,1280 && mv yolov8n.onnx yolov8n_832x1280.onnx"
+```
+
+4. Copy `~/yolo_export/yolov8n_832x1280.onnx` (via the Mac) to the Nano's `~/ji/data/yolo/`, plus `nano_yolo.py`, `nano_detector.py` and `nano_run_detector.sh` to `~/ji/data/`. Then build the TensorRT engine on the Nano. It takes about 10 minutes and runs detached, so a dropped SSH connection does not stop it:
+
+```
+docker run -d --name yolo_build --runtime nvidia -v ~/ji/data:/jetson-inference/data dustynv/jetson-inference:r32.7.1 bash -c "cd /jetson-inference/data/yolo && /usr/src/tensorrt/bin/trtexec --onnx=yolov8n_832x1280.onnx --saveEngine=yolov8n_832x1280.fp16.engine --fp16 --workspace=1024 > build.log 2>&1"
+```
+
+### Every session
+
+1. Nano: start the detector. It keeps running in the background, restarts after a reboot and reconnects by itself, so this is only needed once:
+
+```
+bash ~/ji/data/nano_run_detector.sh
+```
+
+2. Mac, in its own Terminal window, leave this running. It needs the Brev CLI logged in, as in section 10:
+
+```
+bash nano_tunnel.sh <NANO_USER>@<NANO_IP> <INSTANCE_NAME>
+```
+
+3. Isaac Sim: start everything with the Nano backend, or switch a running session:
+
+```
+detector_backend = "nano"; exec(open("/isaac-sim/start_people_detection.py").read())
+switch_detector("nano")      # or switch_detector("brev") to go back to Faster R-CNN
+```
+
+`/isaac-sim/people_detector.log` should say `nano: connected, model yolov8n_832x1280`, then log fps and the round trip (about 250-300 ms). If the Nano is unreachable, the camera feed shows "Nano detector offline" and no people are reported. Nano log: `docker logs -f nano_detector`.
+
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
@@ -252,6 +307,7 @@ The dashboard log is `/isaac-sim/dashboard.log` inside the container.
 | `No module named 'mcp.server.fastmcp'` | mcp 2.x got installed | Run `pip install "mcp[cli]<2"` in the same Python |
 | `Permission denied (publickey)` on SSH | The Mac has no Brev key | Run `brev login`, then `brev refresh` |
 | `list_prims` fails with `GetAllDescendants` | Old copy of `isaac_mcp.py` | Replace it with the latest version |
+| Camera feed says "Nano detector offline" | `nano_tunnel.sh` not running, or the Nano is off the network | Restart the tunnels (section 12); on the Nano check `docker logs nano_detector` and `ip link show eth0` (`NO-CARRIER` = cable or wall port) |
 
 ## Quick facts
 
