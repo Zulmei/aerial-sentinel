@@ -10,12 +10,15 @@
 # person (and per piece of furniture, which no person box confirms). A box confirms a blob when most of its raised pixels
 # belong to that blob and it covers a fair share of it. Each confirmed blob is one person: its outline is the drawn box and
 # the median of its pixels' 3D points (camera intrinsics x depth) is the person's position.
-import os, time
-import numpy as np, cv2, torch, torchvision, rclpy
+# Two backends propose the boxes (DETECTOR env): "brev" (default) = Faster R-CNN here on the Brev GPU; "nano" = YOLOv8n on
+# the drone's Jetson Nano companion computer (nano_detector.py), which gets each frame as a JPEG over TCP and sends back
+# its boxes; the depth check, distances and topics are the same for both. Extra out: /people/detector_status (JSON String).
+import os, time, json, socket, struct, threading, queue
+import numpy as np, cv2, rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image, CameraInfo
-from std_msgs.msg import Float32MultiArray
+from std_msgs.msg import Float32MultiArray, String
 from vision_msgs.msg import Detection2DArray, Detection2D, ObjectHypothesisWithPose
 
 SCORE_MIN = 0.2        # detector confidence needed for a box to be considered (depth check rejects the false ones).
@@ -39,25 +42,134 @@ BOX_PAD = 8            # px: a person's pixels are their blob inside their confi
                        # (keeps a wall or table the person touches out of the distance)
 GREEN = (0, 255, 0)
 
+DETECTOR = os.environ.get("DETECTOR", "brev")          # "brev" = Faster R-CNN here, "nano" = Jetson Nano (see top)
+NANO_PORT = int(os.environ.get("NANO_PORT", "8231"))   # TCP port on 127.0.0.1 the Nano reaches through the ssh tunnels
+NANO_SCORE_MIN = float(os.environ.get("NANO_SCORE_MIN", "0.1"))  # YOLOv8n scores lower than Faster R-CNN; benchmark
+                       # 2026-11-18 (45 frames, this depth check): 0.1 found 62% with 0 false, 0.2 found 50%
+NANO_TIMEOUT_S = 2.0   # real s: a request unanswered this long means the link is dead; it is dropped (Nano reconnects)
+NANO_IMAGE = os.environ.get("NANO_IMAGE", "jpg100")   # how frames travel to the Nano: "jpgNN" (JPEG quality NN) or
+                       # "png" (lossless). Link test 2026-11-18 (45 saved frames, found at cut-off 0.1, round trip):
+                       # jpg90 21 KB 56% 251 ms, jpg95 33 KB 56%, jpg100 86 KB 64% 274 ms, png 222 KB 62% 309 ms
+                       # (png = the offline benchmark exactly; JPEG artefacts cost the small people below q100)
+
+
+def encode_frame(img, fmt=None):
+    """RGB image -> bytes for the Nano (OpenCV BGR encoding; the Nano decodes either format with cv2.imdecode)."""
+    fmt = fmt or NANO_IMAGE; bgr = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
+    if fmt == "png":
+        ok, b = cv2.imencode(".png", bgr, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+    else:
+        ok, b = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, int(fmt[3:])])
+    return b.tobytes()
+
+
+def send_msg(sock, data):
+    sock.sendall(struct.pack(">I", len(data)) + data)
+
+
+def recv_msg(sock):
+    """One length-prefixed message (4-byte big-endian length, then the bytes)."""
+    def exact(n):
+        buf = b""
+        while len(buf) < n:
+            chunk = sock.recv(n - len(buf))
+            if not chunk:
+                raise ConnectionError("closed")
+            buf += chunk
+        return buf
+    return exact(struct.unpack(">I", exact(4))[0])
+
+
+class NanoLink:
+    """TCP server for one Jetson Nano client (nano_detector.py). Protocol, all messages length-prefixed:
+    Nano -> here once: JSON hello {"model": ...}; here -> Nano: JSON header {"id", "t"} + b"\\n" + JPEG/PNG (BGR);
+    Nano -> here: JSON {"id", "boxes": [[x0, y0, x1, y1, score], ...], "ms": Nano processing time}."""
+
+    def __init__(self, port, log):
+        self.log = log; self.lock = threading.Lock(); self.conn = None; self.model = None
+        self.replies = queue.Queue()
+        self.srv = socket.create_server(("127.0.0.1", port))
+        threading.Thread(target=self.accept_loop, daemon=True).start()
+
+    def accept_loop(self):
+        while True:
+            c, _ = self.srv.accept()
+            c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            try:
+                c.settimeout(10); hello = json.loads(recv_msg(c)); c.settimeout(None)
+            except Exception as e:
+                self.log(f"nano: bad hello ({e}), closing"); c.close(); continue
+            with self.lock:
+                old, self.conn, self.model = self.conn, c, hello.get("model", "?")
+            if old:
+                old.close()
+            self.log(f"nano: connected, model {self.model}")
+            threading.Thread(target=self.read_loop, args=(c,), daemon=True).start()
+
+    def read_loop(self, c):
+        try:
+            while True:
+                self.replies.put(json.loads(recv_msg(c)))
+        except Exception:
+            self.drop(c, "connection closed")
+
+    def drop(self, c=None, why=""):
+        with self.lock:
+            if self.conn is None or (c is not None and self.conn is not c):
+                return
+            c, self.conn = self.conn, None
+        try:
+            c.close()
+        except OSError:
+            pass
+        self.log(f"nano: disconnected ({why})")
+
+    @property
+    def connected(self):
+        return self.conn is not None
+
+    def send(self, req_id, t, jpeg):
+        with self.lock:
+            c = self.conn
+        if c is None:
+            return False
+        try:
+            send_msg(c, json.dumps({"id": req_id, "t": t}).encode() + b"\n" + jpeg)
+            return True
+        except OSError as e:
+            self.drop(c, f"send failed: {e}")
+            return False
+
 
 class PeopleDetector(Node):
     def __init__(self):
         super().__init__("people_detector")
-        self.dev = "cuda" if torch.cuda.is_available() else "cpu"
-        w = torchvision.models.detection.FasterRCNN_ResNet50_FPN_Weights.COCO_V1
-        self.model = torchvision.models.detection.fasterrcnn_resnet50_fpn(weights=w).eval().to(self.dev)
-        self.model.transform.min_size = (400 * DETECT_SCALE,)
-        self.model.transform.max_size = 640 * DETECT_SCALE
         self.K = None; self.depth = {}; self.rgb = None; self.last_t = None
+        if DETECTOR == "nano":
+            self.dev = "Jetson Nano"
+            self.link = NanoLink(NANO_PORT, self.get_logger().info)
+            self.pending = None; self.req_id = 0
+            self.stat = {"nano_ms": [], "rtt_ms": [], "timeouts": 0}
+        else:
+            import torch, torchvision   # only the Brev backend needs them (keeps the GPU free in nano mode)
+            self.torch = torch
+            self.dev = "cuda" if torch.cuda.is_available() else "cpu"
+            w = torchvision.models.detection.FasterRCNN_ResNet50_FPN_Weights.COCO_V1
+            self.model = torchvision.models.detection.fasterrcnn_resnet50_fpn(weights=w).eval().to(self.dev)
+            self.model.transform.min_size = (400 * DETECT_SCALE,)
+            self.model.transform.max_size = 640 * DETECT_SCALE
         self.create_subscription(CameraInfo, "/camera_info", self.on_info, qos_profile_sensor_data)
         self.create_subscription(Image, "/depth", self.on_depth, qos_profile_sensor_data)
         self.create_subscription(Image, "/rgb", self.on_rgb, qos_profile_sensor_data)
         self.pub_img = self.create_publisher(Image, "/people/image_annotated", 10)
         self.pub_det = self.create_publisher(Detection2DArray, "/people/detections", 10)
         self.pub_dist = self.create_publisher(Float32MultiArray, "/people/distances", 10)
+        self.pub_status = self.create_publisher(String, "/people/detector_status", 10)
         self.create_timer(0.02, self.step)      # process the newest frame; frames that arrive meanwhile are dropped
-        self.n = 0; self.t_log = time.time()
-        self.get_logger().info(f"people_detector ready on {self.dev}, detecting every {DETECT_EVERY} sim frame(s)")
+        self.create_timer(1.0, self.publish_status)
+        self.n = 0; self.t_log = time.time(); self.fps = 0.0
+        self.get_logger().info(f"people_detector ready on {self.dev}, detecting every {DETECT_EVERY} sim frame(s)"
+                               + (f", waiting for the Nano on 127.0.0.1:{NANO_PORT}" if DETECTOR == "nano" else ""))
 
     @staticmethod
     def stamp_key(msg):
@@ -155,6 +267,10 @@ class PeopleDetector(Node):
     def step(self):
         if self.K is None:
             return
+        if DETECTOR == "nano":
+            self.poll_nano()
+            if self.pending is not None:         # the Nano is still busy with the previous frame
+                return
         p = self.pair()
         if p is None:
             return
@@ -165,16 +281,61 @@ class PeopleDetector(Node):
         self.last_t = t
         img = np.frombuffer(rgb_msg.data, np.uint8).reshape(rgb_msg.height, rgb_msg.width, -1)[..., :3]
         depth = np.frombuffer(d_msg.data, np.float32).reshape(d_msg.height, d_msg.width)
-        with torch.inference_mode():
-            t = torch.from_numpy(img.copy()).permute(2, 0, 1).float().div(255).to(self.dev)
-            out = self.model([t])[0]
-        keep = (out["labels"] == PERSON_LABEL) & (out["scores"] >= SCORE_MIN)
         h, w = depth.shape
+        if DETECTOR == "nano":
+            self.send_nano(rgb_msg, img, depth, t)
+            return
+        torch = self.torch
+        with torch.inference_mode():
+            x = torch.from_numpy(img.copy()).permute(2, 0, 1).float().div(255).to(self.dev)
+            out = self.model([x])[0]
+        keep = (out["labels"] == PERSON_LABEL) & (out["scores"] >= SCORE_MIN)
         boxes = out["boxes"][keep].round().int().cpu().numpy().clip(0, [w, h, w, h])
         scores = out["scores"][keep].cpu().numpy()
+        self.finish(rgb_msg, img, depth, boxes, scores)
+
+    def send_nano(self, rgb_msg, img, depth, t):
+        if not self.link.connected:              # show that detection is off instead of freezing the image
+            self.finish(rgb_msg, img, depth, np.zeros((0, 4), int), np.zeros(0), banner="Nano detector offline")
+            return
+        self.req_id += 1
+        if self.link.send(self.req_id, t, encode_frame(img)):
+            self.pending = (self.req_id, rgb_msg, img, depth, time.time())
+
+    def poll_nano(self):
+        """Handle the Nano's replies; give up on a request after NANO_TIMEOUT_S."""
+        while True:
+            try:
+                r = self.link.replies.get_nowait()
+            except queue.Empty:
+                break
+            if self.pending is None or r.get("id") != self.pending[0]:
+                continue                         # late reply to a request we already gave up on
+            req_id, rgb_msg, img, depth, t_sent = self.pending; self.pending = None
+            self.stat["rtt_ms"].append(1000 * (time.time() - t_sent)); self.stat["nano_ms"].append(r.get("ms", 0))
+            h, w = depth.shape
+            bx = [b for b in r.get("boxes", []) if b[4] >= NANO_SCORE_MIN]
+            boxes = np.array([b[:4] for b in bx], float).reshape(-1, 4).round().astype(int).clip(0, [w, h, w, h])
+            self.finish(rgb_msg, img, depth, boxes, np.array([b[4] for b in bx], float))
+        if self.pending is not None and time.time() - self.pending[4] > NANO_TIMEOUT_S:
+            self.get_logger().warn(f"nano: no reply in {NANO_TIMEOUT_S:.0f} s, dropping the link")
+            self.stat["timeouts"] += 1; self.pending = None; self.link.drop(why="timeout")
+
+    def publish_status(self):
+        s = {"backend": DETECTOR, "fps": round(self.fps, 1)}
+        if DETECTOR == "nano":
+            avg = lambda v: round(float(np.mean(v[-20:])), 1) if v else None
+            s.update(connected=self.link.connected, model=self.link.model, nano_ms=avg(self.stat["nano_ms"]),
+                     rtt_ms=avg(self.stat["rtt_ms"]), timeouts=self.stat["timeouts"])
+        self.pub_status.publish(String(data=json.dumps(s)))
+
+    def finish(self, rgb_msg, img, depth, boxes, scores, banner=None):
+        """Depth check on the boxes, then publish the annotated image, detections and distances."""
         people = self.people_from_boxes(depth, boxes, scores)
 
         vis = img.copy()
+        if banner:
+            cv2.putText(vis, banner, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 60, 60), 2, cv2.LINE_AA)
         dets = Detection2DArray(); dets.header = rgb_msg.header; dets.header.frame_id = "drone_camera"
         dists = []
         for mask, (x0, y0, x1, y1), s in people:
@@ -201,7 +362,13 @@ class PeopleDetector(Node):
 
         self.n += 1
         if time.time() - self.t_log > 5:
-            self.get_logger().info(f"{self.n / (time.time() - self.t_log):.1f} fps, people: {[round(x, 2) for x in dists]}")
+            self.fps = self.n / (time.time() - self.t_log)
+            extra = ""
+            if DETECTOR == "nano":
+                st = self.stat
+                extra = (f", nano {np.mean(st['nano_ms'][-20:]):.0f} ms, round trip {np.mean(st['rtt_ms'][-20:]):.0f} ms"
+                         if self.link.connected and st["rtt_ms"] else "" if self.link.connected else ", nano offline")
+            self.get_logger().info(f"{self.fps:.1f} fps{extra}, people: {[round(x, 2) for x in dists]}")
             self.n = 0; self.t_log = time.time()
 
 
