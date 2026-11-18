@@ -21,6 +21,9 @@ Isaac Sim 6.0 quadrotor (Iris) with a downward-facing RealSense D455. It detects
 | `drone_state_publisher.py` | Runs inside Isaac Sim: publishes the drone and camera pose and the people's true positions, and writes the room's floor plan for the dashboard. |
 | `vslam_node.py`, `run_vslam.sh` | Visual SLAM: a ROS 2 node that estimates the camera's position from its colour and depth images with NVIDIA cuVSLAM, and its launcher (see Visual SLAM). |
 | `dashboard_node.py`, `run_dashboard.sh`, `dashboard.html` | The dashboard: a ROS 2 node that places detected people on the floor and serves the web page, its launcher, and the page itself. |
+| `nano_detector.py`, `nano_yolo.py`, `nano_run_detector.sh` | Optional onboard detector for a Jetson Nano: YOLOv8n on TensorRT, sends person boxes back to `people_detector_node.py` (`DETECTOR=nano`); and its launcher (runs on the Nano). |
+| `nano_tunnel.sh`, `nano_setup.sh` | Mac: the ssh tunnels linking the Nano to the detector on the instance. Nano: one-time setup (power mode, swap, Docker). See `RUNBOOK.md` section 12. |
+| `nano_bench.py`, `nano_bench_yolo.py`, `nano_score.py`, `nano_link_test.py` | Model benchmark tools: run detectors on saved frames on the Nano, score them with the production depth check, and test the link end to end. |
 | `check_camera_pipeline.py` | Diagnostic: attaches rgb/depth annotators to the viewport and reports whether camera data flows. |
 | `fix_stream_ip.sh` | Run on the cloud machine after its public IP changes: points the running web viewer and Isaac Sim's stream at the new IP without a rebuild (`--check` only shows the IPs). |
 | `isaac_mcp.py` | Small MCP server that forwards Python to a running Isaac Sim (`127.0.0.1:8226`). |
@@ -67,6 +70,8 @@ How it works:
 Checked against Isaac Sim's ground-truth segmentation while hovering at 2.7 m over the half-size crowd: when a person is detected, the distance is usually within 0–7 cm (worst seen 17 cm). Detection is the weak part: clearly visible people are found in roughly 70–95% of frames, but some (often people in a T-pose straight below the drone) are missed most of the time, and slivers at the image edge are not found. Other known weak spots: a person touching the wall at the edge of the image can read up to ~0.5 m too far, and a person mostly out of frame can show as two boxes. The detector checks every 3rd simulation frame (about 4 times per real second; `DETECT_EVERY` in `people_detector_node.py`), which makes the simulation about 25% faster with the same detection results as checking every frame.
 
 (With the earlier full-size people, all three were detected in every frame over the middle of the room with errors under 3 cm.)
+
+**Onboard option: Jetson Nano.** With `detector_backend = "nano"`, the boxes come from YOLOv8n on a Jetson Nano acting as the drone's companion computer, instead of Faster R-CNN on the cloud GPU. The depth check, distances and topics stay the same, plus `/people/detector_status` (JSON: backend, connected, round trip). On a live room pass it found people as well as Faster R-CNN did (64% vs 59% per frame, no false detections), at about 3.3 frames per real second with a 250–300 ms round trip, and the simulation ran about 45% faster. Setup: `RUNBOOK.md` section 12; results: `ROADMAP.md` section 4.
 
 ## Dashboard
 

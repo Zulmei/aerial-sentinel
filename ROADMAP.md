@@ -210,3 +210,46 @@ The IMU data itself was checked against the true motion on both flights and is c
 The SLAM wall margin is now 1.7 m (`AP_WALL_MARGIN_SLAM`; 1.1 m on the true position), adding 0.6 m for the estimate's error; at 2.7 m the camera still sees ~1.7 m to the side, so the floor along the walls stays covered.
 
 **Live, two sweeps in a row on RGB-D SLAM:** 25 / 28 cm average position error, 53 / 65 cm max, waypoints reached within 9-67 cm (with the IMU: 34 / 38 cm, 82 / 89 cm, 13-83 cm).
+
+## 4. Jetson Nano companion computer (started 2026-11-18)
+
+Goal: run the person detector on the drone's own onboard computer, as a real drone would, instead of on the cloud GPU. The board is the original **Jetson Nano 4 GB** (2019, 128-core Maxwell GPU), which tops out at JetPack 4.6.1 (Ubuntu 18.04, Python 3.6, CUDA 10.2, TensorRT 8.2). That rules out running ROS 2 Jazzy, cuVSLAM or our PyTorch Faster R-CNN on it, so:
+
+- **The Nano runs only the detector** (`nano_detector.py`, YOLOv8n on TensorRT FP16), with no ROS. It gets each camera frame as a JPEG over one TCP connection and sends back person boxes.
+- **Brev keeps everything else.** `people_detector_node.py` with `DETECTOR=nano` sends the frames and runs the same depth check, distances and `/people/*` topics on the boxes it gets back, so the dashboard and accuracy panel work unchanged. Visual SLAM, the autopilot and the sim stay on Brev.
+- **Link:** Nano `127.0.0.1:8231` → `ssh -R` → Mac → `ssh -L` through the Brev gateway → Brev `127.0.0.1:8231` (`nano_tunnel.sh` on the Mac). Nothing listens on the campus network. If the Nano drops, the camera feed says "Nano detector offline" and the drone keeps flying.
+
+### Choosing the model (offline, 45 saved `det_debug` frames)
+
+Every model's boxes went through the production depth check (`nano_score.py`) and were scored against ground truth like `det_debug.py` (found = within 0.4 m of a true person in view; false = no true person within 0.4 m):
+
+| Model | Runs on | Found | False | ms/frame |
+|---|---|---|---|---|
+| Faster R-CNN, image ×3 (production) | Brev L40S | 64% at 0.2 (72% at 0.1) | 0 (3) | 42 |
+| **YOLOv8n 832×1280** (image ×2) | **Nano** | **62% at 0.1** (50% at 0.2) | **0** | **212** |
+| YOLOv8s 832×1280 | Nano | 59% at 0.1 | 0 | 345 |
+| SSD-MobileNet-v2, 3×2 tiles + full frame | Nano | 53% at 0.1 | 1 | 272 |
+| YOLOv8s 416×640 | Nano | 50% at 0.1 | 0 | 84 |
+| YOLOv8n 416×640 | Nano | 40% at 0.1 | 0 | 46 |
+| SSD-MobileNet-v2, full frame | Nano | 16% at 0.1 | 0 | 40 |
+
+As with Faster R-CNN, enlarging the image is what matters for the small, half-size people. YOLOv8n at 2× is as good as the bigger YOLOv8s and fast enough, so it is the Nano's model; its cut-off is 0.1 (`NANO_SCORE_MIN`), since it scores people lower than Faster R-CNN does.
+
+**Image format over the link** (`NANO_IMAGE`, same frames, found at cut-off 0.1): JPEG quality 90 21 KB 56%, quality 95 33 KB 56%, **quality 100 86 KB 64%**, PNG 222 KB 62% (PNG reproduces the offline benchmark exactly). JPEG artefacts below quality 100 cost the small people; quality 100 is the default.
+
+### Live (2026-11-18, room pass at 2.7 m on the true position, `pass.sh`)
+
+| Backend | Found per frame | False | People found | Detections per real s | Sim speed (sim s per real s) |
+|---|---|---|---|---|---|
+| Nano, YOLOv8n | **64%** (260/405) | 0 | 16 / 17 | 3.3 | **0.32** |
+| Brev, Faster R-CNN | 59% (414/706) | 0 | 17 / 17 | 4.2 | 0.22 |
+
+Round trip 250–300 ms (Nano 217 ms + about 45–80 ms for JPEG, two ssh tunnels and the campus network). The Nano runs at most ~3.5 frames/s, so it sees about every 6th sim frame instead of every 3rd, but finding people per frame was as good. With the L40S no longer running the detector, the simulation ran about 45% faster. One pass each, so the 64 vs 59% difference is within run-to-run noise.
+
+### Next
+
+- Repeat the live pass a few times per backend, and a full sweep with the dashboard accuracy panel.
+- Phase 2: send depth too, so the depth check also runs onboard (PNG depth is ~150 KB per frame).
+- Fine-tune YOLOv8n on our own sim frames (Isaac can label people automatically). It would likely beat Faster R-CNN and fix the T-pose / bird-kite misses.
+- Licence: ultralytics YOLOv8 is AGPL-3.0. Fine for this course project; it would matter for a commercial product.
+- The Nano's wired campus link dropped once (NO-CARRIER until the cable/port was fixed). Long jobs on it run as detached containers.
