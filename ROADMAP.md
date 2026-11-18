@@ -1,6 +1,6 @@
 # Roadmap
 
-Plans and ideas for aerial-sentinel after the ROS 2 people detection (November 2026). Work in the order below.
+Plans and ideas for aerial-sentinel after the ROS 2 people detection (November 2026). Work in the order below. The final deliverable (handheld camera + Jetson Nano people map, no real drone) is section 5.
 
 ## 1. Find out why the simulation is laggy (next session)
 
@@ -248,8 +248,43 @@ Round trip 250–300 ms (Nano 217 ms + about 45–80 ms for JPEG, two ssh tunnel
 
 ### Next
 
-- Repeat the live pass a few times per backend, and a full sweep with the dashboard accuracy panel.
-- Phase 2: send depth too, so the depth check also runs onboard (PNG depth is ~150 KB per frame).
-- Fine-tune YOLOv8n on our own sim frames (Isaac can label people automatically). It would likely beat Faster R-CNN and fix the T-pose / bird-kite misses.
+- The final deliverable is now handheld (section 5), so the drone-specific items here are optional: repeat the live pass a few times per backend and a full sweep with the dashboard accuracy panel.
+- Fine-tuning YOLOv8n on top-down sim frames is dropped: the real camera looks forward, which is the view YOLO is already trained on.
 - Licence: ultralytics YOLOv8 is AGPL-3.0. Fine for this course project; it would matter for a commercial product.
 - The Nano's wired campus link dropped once (NO-CARRIER until the cable/port was fixed). Long jobs on it run as detached containers.
+
+## 5. Final deliverable: handheld people map (planned 2026-11-18)
+
+No real drone. The deliverable is a **depth camera carried by hand with the Jetson Nano**: it finds people, measures their distance, and places them on a live map. The Isaac Sim drone stays the test bench, where everything can be measured against ground truth first.
+
+```
+RealSense (colour + depth) --USB--> Jetson Nano
+                                      YOLOv8n: find people
+                                      depth check: distance + 3D point per person
+                                      | Wi-Fi: frames + people
+                                      v
+                                    Brev (or a laptop with an NVIDIA GPU)
+                                      cuVSLAM: where the camera is
+                                      people placed on the map
+                                      v
+                                    Dashboard: walked path + a dot per person, live
+```
+
+What carries over from sections 3-4: the Nano setup, the YOLOv8n TensorRT engine, the frame/box link (`nano_detector.py`, `NanoLink`), `vslam_node.py` (already RGB-D) and the dashboard's map.
+
+### Milestones
+
+1. **Get a depth camera.** RealSense **D455** (the model on the sim drone, so its settings match) or D435i. Both have an IMU. Without depth there is no distance worth having and no map. *Blocker for everything below.*
+2. **Live detection on the Nano:** RealSense frames into `nano_detector.py`, boxes on screen. Expect better detection than in the sim: YOLO is trained on people seen from eye level, not from above.
+3. **Distances onboard (was "phase 2"):** the current depth check fits the floor seen from above, which does not exist for a forward-looking camera. New check: the nearest solid depth cluster inside each person box gives the person's pixels, distance and 3D point. It runs on the Nano, which then outputs finished people by itself.
+4. **Map:** the Nano streams colour JPEG + depth PNG and its people over Wi-Fi to Brev. cuVSLAM tracks the camera, each person is placed at camera pose + their 3D point, and the dashboard plots the path and the people. There is no floor plan in the real world; walls drawn from depth could come later.
+5. **Demo + report:** a walk through a room or hallway with the live map; distance accuracy measured against a tape measure.
+
+Optional, in the sim: place detected people with the SLAM pose instead of the true pose (about an hour). It is the same logic as milestone 4, and the sim is the only place its accuracy can be measured.
+
+### Risks
+
+- **Wi-Fi bandwidth:** cuVSLAM wants a steady ~15 frames/s, about 3-4 MB/s of colour + depth. Test campus Wi-Fi early, or bring a router or phone hotspot.
+- **SLAM losing track** on blank walls, glare or fast turns: walk steadily, keep textured things in view.
+- **Power:** the Nano needs 5 V 4 A for full speed. Use a power bank with a 5 V 4 A barrel output, or the Nano's 5 W mode (`sudo nvpmodel -m 1`, slower).
+- **Network away from the desk:** the Nano needs a USB Wi-Fi dongle (it has no Wi-Fi of its own).
