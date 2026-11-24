@@ -294,6 +294,23 @@ Walk test, one person, 45 s (493 frames): detected in every frame; standing stil
 
 Gotcha: a Kinect whose stream is cut off (process killed) stays stuck ("Failed to fetch const shift") until it is replugged. The detector now closes the stream on stop and USB-resets the Kinect by itself if it cannot open it.
 
+### Live room map (milestone 4, built 2026-11-24)
+
+Nano streams colour JPEG + corrected depth PNG + its people + the Kinect accelerometer (`--brev`, ~1-2 MB/s, detector 9-11 fps) through the Mac to `kinect_map_node.py` on Brev: cuVSLAM RGB-D with loop closure (~2 ms/frame), map levelled from the accelerometer, each person placed at camera pose + their 3D point, live page on port 8233, every walk recorded. Design + plan in `docs/superpowers/`.
+
+| Walk (one person carrying, slow) | Live result |
+|---|---|
+| out-and-back ~2 m, 30 s | path closed **11 cm** from the start, 0 lost (replays x3: 16 cm) |
+| ~2.5 x 1.7 m loop, ~13 m walked, 10 loop closures | path closed **12 cm** from the start, 0 lost, 0 USB drops |
+
+Found on real walks and fixed: with the Kinect set down facing something close (10-13% valid depth) cuVSLAM jumped 4-6 m per frame instead of reporting lost -> frames with < 25% valid depth are not tracked, and a move faster than 1 m + 1.5 m/s counts as lost (restart from the last good pose).
+
+Open:
+- Replays of the loop walk end ~1.4 m off (live: 12 cm): each replay hits one > 1 m jump that live did not; the restart after it cannot close the loop. Not understood yet; judge on live runs and 3 replays.
+- People placement not measured yet (needs people standing on taped spots).
+- The Kinect drops off USB when the cable is tugged; the detector recovers by itself in most cases.
+- The accelerometer's sideways (x) sign is unverified (only affects levelling at the start).
+
 ### Risks
 
 - **Wi-Fi bandwidth:** cuVSLAM wants a steady ~15 frames/s, about 3-4 MB/s of colour + depth. Test campus Wi-Fi early, or bring a router or phone hotspot.
