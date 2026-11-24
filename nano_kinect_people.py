@@ -42,7 +42,7 @@ CLUSTER_FRAC = 0.15             # nearest bin group with at least this share of 
 MIN_VALID = 30                  # pixels with depth needed inside the shrunk box
 MIN_VALID_FRAC = 0.4            # ... and at least this share of it (less = person too close to measure)
 MIN_BOX_H = 40                  # px, ignore tiny boxes (too far / partial)
-WATCHDOG_S = 45                 # no frame for this long -> USB reset + exit (first start incl. retries takes ~30 s)
+WATCHDOG_S = 60                 # no frame for this long -> USB reset + exit (a start with 8 retries takes ~40 s)
 
 
 def person_distance(depth, box):
@@ -99,15 +99,17 @@ class Grabber:
     """libfreenect sync capture with retries; after two failed opens it USB-resets the Kinect (see usb_reset_kinect)."""
 
     def get(self):
-        for attempt in range(6):
+        for attempt in range(8):
             rgb = freenect.sync_get_video()
             depth = freenect.sync_get_depth(format=freenect.DEPTH_REGISTERED)
             if rgb is not None and depth is not None:
                 return rgb[0], depth[0]
             freenect.sync_stop()
-            if attempt >= 1:
+            # Plain reopening is what un-sticks it (libfreenect's camtest needed 3 tries, 2026-11-24); a USB reset on
+            # every retry kept knocking it back into the stuck state, so reset only once, as the last resort.
+            if attempt == 4:
                 usb_reset_kinect()
-            time.sleep(2.0 + attempt)
+            time.sleep(2.0)
         raise RuntimeError("Kinect not responding (is the 12 V adapter plugged in?)")
 
 
