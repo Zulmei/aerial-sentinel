@@ -43,15 +43,16 @@ def run(walk, fast=False):
     m = MapState(CuvslamTracker)
     t_first, wall_first = None, None
     for line in open(os.path.join(walk, "frames.jsonl")):
-        h = json.loads(line)["header"]
+        rec = json.loads(line)
+        h, n = rec["header"], rec.get("file", rec["header"]["n"])   # older recordings: files named by Nano frame no.
         if not fast:      # real-time pacing: cuVSLAM's background optimisation falls behind when fed faster
             if t_first is None:
                 t_first, wall_first = h["t_ns"], time.time()
             wait = (h["t_ns"] - t_first) / 1e9 - (time.time() - wall_first)
             if wait > 0:
                 time.sleep(wait)
-        rgb = cv2.imread(os.path.join(walk, "rgb", "%06d.jpg" % h["n"]))
-        dep = cv2.imread(os.path.join(walk, "depth", "%06d.png" % h["n"]), cv2.IMREAD_UNCHANGED)
+        rgb = cv2.imread(os.path.join(walk, "rgb", "%06d.jpg" % n))
+        dep = cv2.imread(os.path.join(walk, "depth", "%06d.png" % n), cv2.IMREAD_UNCHANGED)
         if rgb is None or dep is None:
             continue
         m.on_frame(h, cv2.cvtColor(rgb, cv2.COLOR_BGR2RGB), dep)

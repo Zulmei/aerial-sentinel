@@ -160,6 +160,26 @@ def test_walking_speed_after_gap_is_kept():
     assert s["state"] == "tracking" and s["jumps"] == 0
 
 
+def test_level_measured_after_start_not_while_waiting():
+    # review: streaming while set down (waiting) froze the level in that pose; the map origin is the first tracked frame
+    m = MapState(Fake([np.eye(4)]))
+    tilted = [0.0, math.cos(math.radians(40)), math.sin(math.radians(40))]   # facing down at the desk
+    for k in range(1, 20):                                                   # 1.9 s waiting with that pose
+        m.on_frame(hdr(k * 100000000, accel=[9.81 * v for v in tilted]), RGB, DEPTH_NONE)
+    m.on_frame(hdr(2000000000, [person([0, 0, 2])], accel=LEVEL), RGB, DEPTH_OK)   # lifted level, starts
+    d = m.snapshot()["dots"][0]
+    assert abs(d["x"] - 2) < 1e-6 and abs(d["z"]) < 1e-6
+
+
+def test_zero_accel_ignored():
+    # review: [0, 0, 0] made level_from_gravity return NaN -> NaN in the SSE JSON froze the page
+    m = MapState(Fake([np.eye(4)]))
+    m.on_frame(hdr(100, [person([0, 0, 2])], accel=[0.0, 0.0, 0.0]), RGB, DEPTH_OK)
+    s = m.snapshot()
+    assert all(math.isfinite(v) for v in (s["cam"]["x"], s["cam"]["y"], s["cam"]["heading"]))
+    assert all(math.isfinite(d["x"]) for d in s["dots"])
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):

@@ -99,16 +99,18 @@ class Recorder:
                 os.makedirs(os.path.join(self.dir, "rgb"), exist_ok=True)
                 os.makedirs(os.path.join(self.dir, "depth"), exist_ok=True)
                 self.f = open(os.path.join(self.dir, "frames.jsonl"), "a")
+                self.seq = 0
                 log("recording to", self.dir)
                 if kind == "new":
                     continue
             header, jpeg, png, snap = item
-            n = header["n"]
+            self.seq += 1                  # Brev-side numbering: the Nano's frame number restarts with the Nano
+            n = self.seq
             with open(os.path.join(self.dir, "rgb", "%06d.jpg" % n), "wb") as fh:
                 fh.write(jpeg)
             with open(os.path.join(self.dir, "depth", "%06d.png" % n), "wb") as fh:
                 fh.write(png)
-            self.f.write(json.dumps({"header": header, "state": snap}) + "\n")
+            self.f.write(json.dumps({"file": n, "header": header, "state": snap}) + "\n")
             self.f.flush()
 
 
@@ -164,9 +166,9 @@ class Node:
                         self.link["mbps"], nbytes, t0 = round(nbytes / (now - t0) / 1e6, 2), 0, now
                     try:
                         self.handle_frame(data)
-                    except (ValueError, KeyError) as e:
+                    except Exception as e:          # one bad frame / cuVSLAM error must not stop frame intake
                         self.link["decode_errors"] += 1
-                        log("bad frame:", e)
+                        log("frame failed: %s: %s" % (type(e).__name__, e))
             except (ConnectionError, OSError) as e:
                 log("Nano disconnected:", e)
             finally:
