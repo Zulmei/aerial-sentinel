@@ -2,10 +2,10 @@
 # nano_tunnel.sh -- run on the Mac: links the Jetson Nano to the detector on Brev through two ssh tunnels.
 #   Nano 127.0.0.1:8231 --ssh -R--> Mac 127.0.0.1:8231 --ssh -L (Brev gateway)--> Brev 127.0.0.1:8231
 # Nothing listens on the campus network: both ends only use 127.0.0.1. Each tunnel restarts if it drops.
-#   bash nano_tunnel.sh [nano user@host] [brev instance]      Ctrl+C stops both.
+#   bash nano_tunnel.sh [nano user@host] [brev instance] [port: 8231 sim detector, 8232 Kinect map]      Ctrl+C stops both.
 NANO=${1:-a@128.235.239.242}
 BREV=${2:-zestful-amethyst-pike}
-PORT=8231
+PORT=${3:-8231}
 OPTS="-o ControlMaster=no -o ExitOnForwardFailure=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -N"
 
 keep() {   # keep one ssh tunnel up
