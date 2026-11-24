@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kinect Room Map</title>
+<style>
+  :root { --bg: #111418; --panel: #1b2027; --text: #e6e9ee; --muted: #8b95a3; --grid: #2a313b; --axis: #3d4652;
+          --path: #5aa9ff; --cam: #ffd24a; --dot: #3ddc84; --dot-old: #2f6b4a; --bad: #ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  main { display: flex; gap: 12px; padding: 12px; height: 100vh; }
+  #mapwrap { flex: 1; background: var(--panel); border-radius: 8px; position: relative; min-width: 0; }
+  canvas { width: 100%; height: 100%; display: block; }
+  aside { width: 340px; display: flex; flex-direction: column; gap: 12px; }
+  .card { background: var(--panel); border-radius: 8px; padding: 10px 12px; }
+  #cam { width: 100%; border-radius: 6px; background: #000; aspect-ratio: 4 / 3; object-fit: contain; }
+  .row { display: flex; justify-content: space-between; padding: 2px 0; }
+  .row span:first-child { color: var(--muted); }
+  #state.tracking { color: var(--dot); } #state.lost, #state.offline { color: var(--bad); }
+  button { width: 100%; padding: 8px; border: 0; border-radius: 6px; background: #2d6cdf; color: #fff;
+           font-size: 14px; cursor: pointer; }
+  .legend { color: var(--muted); font-size: 12px; position: absolute; left: 12px; bottom: 10px; }
+  .legend b { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px 0 10px; }
+  @media (max-width: 800px) { main { flex-direction: column; height: auto; } #mapwrap { height: 60vh; }
+                              aside { width: 100%; } }
+</style>
+</head>
+<body>
+<main>
+  <div id="mapwrap">
+    <canvas id="map"></canvas>
+    <div class="legend"><b style="background:var(--path);border-radius:0;height:3px"></b>walked path
+      <b style="background:var(--cam)"></b>camera <b style="background:var(--dot)"></b>person (last 30 s)
+      <b style="background:var(--dot-old)"></b>older</div>
+  </div>
+  <aside>
+    <img id="cam" src="/camera.mjpg" alt="camera feed">
+    <div class="card">
+      <div class="row"><span>SLAM</span><span id="state">offline</span></div>
+      <div class="row"><span>Frames in / Nano fps</span><span id="fps">-</span></div>
+      <div class="row"><span>SLAM ms / frame</span><span id="ms">-</span></div>
+      <div class="row"><span>People in view</span><span id="now">-</span></div>
+      <div class="row"><span>Dots / not placed</span><span id="dots">-</span></div>
+      <div class="row"><span>Lost / restarts / loop closures</span><span id="lost">-</span></div>
+      <div class="row"><span>Level from</span><span id="level">-</span></div>
+      <div class="row"><span>Link</span><span id="link">-</span></div>
+    </div>
+    <button id="reset">New map</button>
+  </aside>
+</main>
+<script>
+const cv = document.getElementById("map"), ctx = cv.getContext("2d");
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let S = null;
+
+function draw() {
+  const r = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== W * r || cv.height !== H * r) { cv.width = W * r; cv.height = H * r; }
+  ctx.setTransform(r, 0, 0, r, 0, 0); ctx.clearRect(0, 0, W, H);
+  if (!S) return;
+  // bounds of everything drawn, 1 m margin, at least 4 m across; floor x = up on screen, floor y (left) = left
+  const pts = S.path.filter(p => p).concat(S.dots.map(d => [d.x, d.y])).concat([[S.cam.x, S.cam.y], [0, 0]]);
+  let x0 = Math.min(...pts.map(p => p[0])) - 1, x1 = Math.max(...pts.map(p => p[0])) + 1;
+  let y0 = Math.min(...pts.map(p => p[1])) - 1, y1 = Math.max(...pts.map(p => p[1])) + 1;
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const span = Math.max(4, x1 - x0, (y1 - y0) * H / W);
+  const k = H / span;                                     // px per metre
+  const P = (x, y) => [W / 2 - (y - cy) * k, H / 2 - (x - cx) * k];
+  // grid
+  ctx.lineWidth = 1; ctx.font = "11px system-ui"; ctx.fillStyle = css("--muted");
+  const gx0 = Math.floor(cx - H / k), gx1 = Math.ceil(cx + H / k), gy0 = Math.floor(cy - W / k), gy1 = Math.ceil(cy + W / k);
+  for (let g = gx0; g <= gx1; g++) { const [, sy] = P(g, 0); ctx.strokeStyle = css(g === 0 ? "--axis" : "--grid");
+    ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(W, sy); ctx.stroke(); ctx.fillText(g + " m", 4, sy - 3); }
+  for (let g = gy0; g <= gy1; g++) { const [sx] = P(0, g); ctx.strokeStyle = css(g === 0 ? "--axis" : "--grid");
+    ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, H); ctx.stroke(); }
+  // path (null = gap where tracking was lost)
+  ctx.strokeStyle = css("--path"); ctx.lineWidth = 2; ctx.beginPath(); let pen = false;
+  for (const p of S.path) { if (!p) { pen = false; continue; } const [sx, sy] = P(p[0], p[1]);
+    pen ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); pen = true; }
+  ctx.stroke();
+  // people dots, older first so new ones are on top
+  for (const d of [...S.dots].sort((a, b) => b.age_s - a.age_s)) { const [sx, sy] = P(d.x, d.y);
+    ctx.fillStyle = css(d.age_s < 30 ? "--dot" : "--dot-old"); ctx.globalAlpha = d.age_s < 30 ? 0.85 : 0.4;
+    ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 2 * Math.PI); ctx.fill(); }
+  ctx.globalAlpha = 1;
+  // start + camera arrow
+  const [ox, oy] = P(0, 0); ctx.strokeStyle = css("--muted"); ctx.strokeRect(ox - 4, oy - 4, 8, 8);
+  const [sx, sy] = P(S.cam.x, S.cam.y), h = S.cam.heading, a = 14;
+  const tip = P(S.cam.x + Math.cos(h) * a / k, S.cam.y + Math.sin(h) * a / k);
+  const l = P(S.cam.x + Math.cos(h + 2.5) * 8 / k, S.cam.y + Math.sin(h + 2.5) * 8 / k);
+  const rr = P(S.cam.x + Math.cos(h - 2.5) * 8 / k, S.cam.y + Math.sin(h - 2.5) * 8 / k);
+  ctx.fillStyle = css("--cam"); ctx.beginPath(); ctx.moveTo(...tip); ctx.lineTo(...l); ctx.lineTo(sx, sy);
+  ctx.lineTo(...rr); ctx.closePath(); ctx.fill();
+}
+
+function text(id, v) { document.getElementById(id).textContent = v; }
+function update(s) {
+  S = s; const st = document.getElementById("state");
+  st.textContent = s.state; st.className = s.state;
+  text("fps", s.fps_in + " / " + (s.link.nano_fps ?? "-"));
+  text("ms", s.slam_ms); text("now", s.people_now);
+  text("dots", s.dots.length + " / " + s.unplaced);
+  text("lost", s.lost + " / " + s.restarts + " / " + s.loop_closures);
+  text("level", s.level);
+  text("link", (s.link.connected ? "Nano connected, " : "Nano offline, ") + s.link.mbps + " MB/s");
+  draw();
+}
+
+let es;
+function connect() {
+  es = new EventSource("/events");
+  es.onmessage = e => update(JSON.parse(e.data));
+  es.onerror = () => { const st = document.getElementById("state"); st.textContent = "offline"; st.className = "offline"; };
+}
+connect();
+window.addEventListener("resize", draw);
+document.getElementById("reset").onclick = () => fetch("/reset", { method: "POST" });
+</script>
+</body>
+</html>
