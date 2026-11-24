@@ -13,6 +13,10 @@ START_MEDIAN_MM = 600       # tracking starts on the first frame with median val
 START_VALID_FRAC = 0.30     # ... and > 30% valid pixels
 LEVEL_SPAN_NS = 1000000000  # accelerometer averaged over the first second
 MAX_PATH, MAX_DOTS = 2000, 5000
+# Walk 2026-11-24: with the Kinect set down facing the desk (10-13% valid depth) cuVSLAM did not report "lost" but
+# jumped 4-6 m per frame. Such frames are not tracked, and any jump > MAX_JUMP_M between frames counts as lost.
+TRACK_VALID_FRAC = 0.25
+MAX_JUMP_M = 1.0
 
 
 def floor_gravity(depth, K, iters=200, tol_m=0.03, seed=0):
@@ -53,13 +57,13 @@ class MapState:
         self.reset()
 
     def reset(self):
-        self.trk, self.anchor, self.last_W = None, None, None
+        self.trk, self.anchor, self.last_W, self.last_good_t = None, None, None, None
         self.last_t, self.started = None, False
         self.R, self.level, self.level_frozen = level_from_gravity([0, 1, 0]), "none", False
         self.acc, self.acc_t0 = [], None
         self.path, self.dots, self.cam = [], [], {"x": 0.0, "y": 0.0, "heading": 0.0}
         self.st = {"state": "waiting", "frames": 0, "lost": 0, "restarts": 0, "loop_closures": 0, "skipped": 0,
-                   "unplaced": 0, "people_now": 0}
+                   "unplaced": 0, "people_now": 0, "jumps": 0}
         self.ms, self.t_in = [], []
 
     def _update_level(self, header, depth):
@@ -93,6 +97,11 @@ class MapState:
                 self.st["state"] = "waiting"
                 return
             self.started = True
+        valid_frac = np.count_nonzero(depth) / float(depth.size)
+        if valid_frac < TRACK_VALID_FRAC:          # camera covered / set down facing something close
+            self.st["state"] = "no depth view"
+            self.st["unplaced"] += len(people)
+            return
         if self.trk is None:
             self.trk = self.factory(header["K"])
         t0 = time.perf_counter()
@@ -100,7 +109,18 @@ class MapState:
         self.ms = (self.ms + [(time.perf_counter() - t0) * 1000])[-100:]
         self.st["frames"] += 1
         self.st["loop_closures"] = max(self.st["loop_closures"], int(lc or 0))
-        if T_track is None:
+        W = None
+        if T_track is not None:
+            if self.anchor is None:
+                if self.last_W is not None:
+                    self.st["restarts"] += 1
+                self.anchor = anchor_for(self.last_W if self.last_W is not None else np.eye(4), T_track)
+            W = T_world(self.anchor, T_track)
+            if self.last_W is not None and self.last_good_t is not None and \
+                    np.linalg.norm(W[:3, 3] - self.last_W[:3, 3]) > MAX_JUMP_M and t - self.last_good_t < 1000000000:
+                self.st["jumps"] += 1                  # a hand-held camera can't move that far in one frame
+                W = None
+        if W is None:
             self.st["lost"] += 1
             self.st["state"] = "lost"
             self.st["unplaced"] += len(people)
@@ -109,12 +129,7 @@ class MapState:
             if self.anchor is not None:            # restart from the last good pose on the next frame
                 self.trk, self.anchor = None, None
             return
-        if self.anchor is None:
-            if self.last_W is not None:
-                self.st["restarts"] += 1
-            self.anchor = anchor_for(self.last_W if self.last_W is not None else np.eye(4), T_track)
-        W = T_world(self.anchor, T_track)
-        self.last_W = W
+        self.last_W, self.last_good_t = W, t
         self.st["state"] = "tracking"
         x, y, _ = to_floor(self.R, W[:3, 3])
         self.cam = {"x": x, "y": y, "heading": heading(self.R, W)}
