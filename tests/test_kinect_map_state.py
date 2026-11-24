@@ -1,0 +1,122 @@
+# Run: python3 tests/test_kinect_map_state.py   (plain asserts, numpy only; MapState with a fake tracker)
+import math
+import os
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from kinect_map_state import MapState, floor_gravity  # noqa: E402
+
+K = [640, 480, 525.0, 525.0, 319.5, 239.5]
+RGB = np.zeros((480, 640, 3), np.uint8)
+DEPTH_OK = np.full((480, 640), 2000, np.uint16)      # 2 m everywhere: passes the start gate
+DEPTH_NONE = np.zeros((480, 640), np.uint16)
+LEVEL = [0.0, 9.81, 0.0]
+
+
+def T_at(x, y, z):
+    T = np.eye(4); T[:3, 3] = [x, y, z]
+    return T
+
+
+class Fake:
+    """tracker_factory: every tracker it makes pops results from one shared list; counts calls and trackers."""
+
+    def __init__(self, results):
+        self.results, self.calls, self.made = list(results), 0, 0
+
+    def __call__(self, K):
+        self.made += 1
+        fake = self
+
+        class Trk:
+            def track(self, t_ns, rgb, depth):
+                fake.calls += 1
+                return fake.results.pop(0), 0
+        return Trk()
+
+
+def hdr(t, people=(), accel=LEVEL):
+    return {"n": t, "t_ns": t, "K": K, "accel": accel, "people": list(people)}
+
+
+def person(xyz, dist=None):
+    return {"box": [0, 0, 10, 10], "score": 0.9, "dist_m": dist if dist is not None else (xyz[2] if xyz else None),
+            "xyz_m": xyz}
+
+
+def test_waits_for_depth():
+    f = Fake([])
+    m = MapState(f)
+    m.on_frame(hdr(100), RGB, DEPTH_NONE)
+    assert m.snapshot()["state"] == "waiting" and f.calls == 0
+
+
+def test_origin_is_first_pose():
+    m = MapState(Fake([T_at(5, 0, 0)]))
+    m.on_frame(hdr(100), RGB, DEPTH_OK)
+    s = m.snapshot()
+    assert s["state"] == "tracking"
+    assert abs(s["cam"]["x"]) < 1e-9 and abs(s["cam"]["y"]) < 1e-9
+
+
+def test_skips_old_frames():
+    f = Fake([np.eye(4), np.eye(4), np.eye(4)])
+    m = MapState(f)
+    for t in (100, 200, 150, 200):
+        m.on_frame(hdr(t), RGB, DEPTH_OK)
+    assert f.calls == 2
+
+
+def test_unplaced_counts():
+    f = Fake([np.eye(4), None, T_at(0, 0, 1)])
+    m = MapState(f)
+    m.on_frame(hdr(100, [person(None)]), RGB, DEPTH_OK)                   # no distance
+    m.on_frame(hdr(200, [person([0, 0, 2])]), RGB, DEPTH_OK)              # tracking lost
+    s = m.snapshot()
+    assert s["unplaced"] == 2 and s["dots"] == [] and s["state"] == "lost"
+    m.on_frame(hdr(300), RGB, DEPTH_OK)                                    # new tracker, continues
+    s = m.snapshot()
+    assert s["restarts"] == 1 and s["state"] == "tracking" and f.made == 2
+    assert None in s["path"]
+    assert abs(s["cam"]["x"]) < 1e-9                                      # continues from the last good pose
+
+
+def test_person_dot_position():
+    m = MapState(Fake([np.eye(4)]))
+    m.on_frame(hdr(100, [person([0, 0, 2])]), RGB, DEPTH_OK)
+    s = m.snapshot()
+    assert len(s["dots"]) == 1
+    d = s["dots"][0]
+    assert abs(d["x"] - 2) < 1e-6 and abs(d["y"]) < 1e-6 and s["level"] == "accel"
+
+
+def test_floor_gravity_from_depth():
+    # camera 1.5 m above a flat floor, pitched 30 deg down: floor depth below the horizon
+    a = math.radians(30)
+    fx, fy, cx, cy = 525.0, 525.0, 319.5, 239.5
+    v, u = np.mgrid[0:480, 0:640]
+    ray = np.stack([(u - cx) / fx, (v - cy) / fy, np.ones_like(u, float)], -1)
+    down = np.array([0, math.cos(a), math.sin(a)])                 # gravity direction in optical axes
+    along = ray @ down                                             # ray's downward component per unit z
+    z = np.where(along > 0.05, 1.5 / np.maximum(along, 1e-9), 0)   # distance along z to the floor
+    depth = np.clip(z * 1000, 0, 8000).astype(np.uint16)
+    depth[z * 1000 > 8000] = 0
+    g = floor_gravity(depth, K)
+    assert g is not None
+    g = np.asarray(g) / np.linalg.norm(g)
+    assert np.degrees(np.arccos(np.clip(g @ down, -1, 1))) < 2.0
+
+
+def test_no_accel_no_floor_level_none():
+    m = MapState(Fake([np.eye(4)]))
+    m.on_frame(hdr(100, accel=None), RGB, DEPTH_OK)   # a wall at 2 m, no floor: no level possible
+    assert m.snapshot()["level"] == "none"
+
+
+if __name__ == "__main__":
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            fn()
+            print("ok", name)
