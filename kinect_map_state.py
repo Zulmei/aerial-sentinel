@@ -72,13 +72,15 @@ class MapState:
         if self.level_frozen:
             return
         a, t = header.get("accel"), header["t_ns"]
+        if a is not None and np.linalg.norm(a) < 1.0:   # no reading (all zeros): would make the level NaN
+            a = None
         if a is not None:
             if self.acc_t0 is None:
                 self.acc_t0 = t
             self.acc.append(a)
             self.R, self.level = level_from_gravity(np.mean(self.acc, 0)), "accel"
             self.level_frozen = t - self.acc_t0 >= LEVEL_SPAN_NS
-        elif not self.acc:
+        elif not self.acc and header.get("accel") is None:
             g = floor_gravity(depth, header["K"])
             if g is not None:
                 self.R, self.level, self.level_frozen = level_from_gravity(g), "floor", True
@@ -92,13 +94,14 @@ class MapState:
         self.t_in = [x for x in self.t_in if t - x < 2000000000] + [t]
         people = header.get("people") or []
         self.st["people_now"] = len(people)
-        self._update_level(header, depth)
         if not self.started:
             valid = depth[depth > 0]
             if valid.size < START_VALID_FRAC * depth.size or float(np.median(valid)) <= START_MEDIAN_MM:
                 self.st["state"] = "waiting"
                 return
             self.started = True
+        # level from the camera's pose around the first tracked frame (= the map origin), not from while it waited
+        self._update_level(header, depth)
         valid_frac = np.count_nonzero(depth) / float(depth.size)
         if valid_frac < TRACK_VALID_FRAC:          # camera covered / set down facing something close
             self.st["state"] = "no depth view"
