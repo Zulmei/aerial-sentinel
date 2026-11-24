@@ -18,6 +18,7 @@
 import argparse
 import ctypes
 import json
+import os
 import signal
 import sys
 import threading
@@ -41,6 +42,7 @@ CLUSTER_FRAC = 0.15             # nearest bin group with at least this share of 
 MIN_VALID = 30                  # pixels with depth needed inside the shrunk box
 MIN_VALID_FRAC = 0.4            # ... and at least this share of it (less = person too close to measure)
 MIN_BOX_H = 40                  # px, ignore tiny boxes (too far / partial)
+WATCHDOG_S = 45                 # no frame for this long -> USB reset + exit (first start incl. retries takes ~30 s)
 
 
 def person_distance(depth, box):
@@ -258,9 +260,24 @@ def main():
     frame_no, accel, accel_t, stats_t = 0, None, 0.0, time.time()
 
     grab = Grabber()
+    last_frame = [time.time()]
+
+    def watchdog():
+        # When the Kinect drops off USB mid-stream, libfreenect's sync calls can hang instead of failing, so the
+        # Grabber's own retry/reset never runs. No frame for WATCHDOG_S -> USB reset + exit; Docker restarts us.
+        while True:
+            time.sleep(2)
+            if time.time() - last_frame[0] > WATCHDOG_S:
+                print("watchdog: no Kinect frame for %d s, resetting USB and restarting" % WATCHDOG_S,
+                      file=sys.stderr, flush=True)
+                usb_reset_kinect()
+                os._exit(3)
+    threading.Thread(target=watchdog, daemon=True).start()
+
     fps, t_last, n = 0.0, time.time(), 0
     while True:
         rgb, depth = grab.get()
+        last_frame[0] = time.time()
         t_grab_ns = int(time.time() * 1e9)
         t0 = time.time()
         boxes = [b for b in det(rgb) if b[3] - b[1] >= MIN_BOX_H]
