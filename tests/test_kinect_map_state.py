@@ -115,6 +115,29 @@ def test_no_accel_no_floor_level_none():
     assert m.snapshot()["level"] == "none"
 
 
+def test_low_depth_frames_not_tracked():
+    # walk 2026-11-24: Kinect set down facing the desk, 10-13% valid depth -> cuVSLAM made 4-6 m jumps
+    f = Fake([np.eye(4)])
+    m = MapState(f)
+    m.on_frame(hdr(100), RGB, DEPTH_OK)
+    low = DEPTH_OK.copy(); low[:, 64:] = 0                       # 10% valid
+    m.on_frame(hdr(200, [person([0, 0, 2])]), RGB, low)
+    s = m.snapshot()
+    assert f.calls == 1 and s["state"] == "no depth view" and s["unplaced"] == 1 and s["dots"] == []
+
+
+def test_pose_jump_treated_as_lost():
+    f = Fake([np.eye(4), T_at(4, 0, 0), T_at(0, 0, 0.1)])
+    m = MapState(f)
+    m.on_frame(hdr(100000000), RGB, DEPTH_OK)
+    m.on_frame(hdr(200000000, [person([0, 0, 2])]), RGB, DEPTH_OK)   # 4 m in 0.1 s: bogus
+    s = m.snapshot()
+    assert s["state"] == "lost" and s["unplaced"] == 1 and s["dots"] == [] and s["jumps"] == 1
+    m.on_frame(hdr(300000000), RGB, DEPTH_OK)                          # new tracker continues from the good pose
+    s = m.snapshot()
+    assert f.made == 2 and abs(s["cam"]["x"]) < 1e-9 and abs(s["cam"]["y"]) < 1e-9
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):
