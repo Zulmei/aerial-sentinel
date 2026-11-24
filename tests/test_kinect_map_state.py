@@ -138,6 +138,28 @@ def test_pose_jump_treated_as_lost():
     assert f.made == 2 and abs(s["cam"]["x"]) < 1e-9 and abs(s["cam"]["y"]) < 1e-9
 
 
+def test_jump_after_no_depth_gap_treated_as_lost():
+    # walk 2026-11-24_213123: after a few seconds of "no depth view" the next pose was 8 m away and was accepted
+    f = Fake([np.eye(4), T_at(6, 0, 5), T_at(0, 0, 0.2)])
+    m = MapState(f)
+    m.on_frame(hdr(100000000), RGB, DEPTH_OK)
+    low = DEPTH_OK.copy(); low[:, 64:] = 0
+    for k in range(2, 30):                                             # ~3 s without usable depth
+        m.on_frame(hdr(k * 100000000), RGB, low)
+    m.on_frame(hdr(3100000000), RGB, DEPTH_OK)                          # 7.8 m after 3 s: bogus
+    s = m.snapshot()
+    assert s["state"] == "lost" and s["jumps"] == 1
+
+
+def test_walking_speed_after_gap_is_kept():
+    f = Fake([np.eye(4), T_at(0, 0, 2.5)])
+    m = MapState(f)
+    m.on_frame(hdr(100000000), RGB, DEPTH_OK)
+    m.on_frame(hdr(3100000000), RGB, DEPTH_OK)                          # 2.5 m in 3 s: plausible walking
+    s = m.snapshot()
+    assert s["state"] == "tracking" and s["jumps"] == 0
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):

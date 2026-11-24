@@ -14,9 +14,11 @@ START_VALID_FRAC = 0.30     # ... and > 30% valid pixels
 LEVEL_SPAN_NS = 1000000000  # accelerometer averaged over the first second
 MAX_PATH, MAX_DOTS = 2000, 5000
 # Walk 2026-11-24: with the Kinect set down facing the desk (10-13% valid depth) cuVSLAM did not report "lost" but
-# jumped 4-6 m per frame. Such frames are not tracked, and any jump > MAX_JUMP_M between frames counts as lost.
+# jumped 4-6 m per frame. Such frames are not tracked, and a move > MAX_JUMP_M + MAX_SPEED_MPS * seconds since the
+# last good pose counts as lost (an 8 m jump right after a no-depth gap got through a fixed 1 s window).
 TRACK_VALID_FRAC = 0.25
 MAX_JUMP_M = 1.0
+MAX_SPEED_MPS = 1.5   # plus this much per second since the last good pose (gaps after "no depth view")
 
 
 def floor_gravity(depth, K, iters=200, tol_m=0.03, seed=0):
@@ -117,8 +119,9 @@ class MapState:
                 self.anchor = anchor_for(self.last_W if self.last_W is not None else np.eye(4), T_track)
             W = T_world(self.anchor, T_track)
             if self.last_W is not None and self.last_good_t is not None and \
-                    np.linalg.norm(W[:3, 3] - self.last_W[:3, 3]) > MAX_JUMP_M and t - self.last_good_t < 1000000000:
-                self.st["jumps"] += 1                  # a hand-held camera can't move that far in one frame
+                    np.linalg.norm(W[:3, 3] - self.last_W[:3, 3]) > \
+                    MAX_JUMP_M + MAX_SPEED_MPS * (t - self.last_good_t) / 1e9:
+                self.st["jumps"] += 1                  # faster than anyone walks with a camera
                 W = None
         if W is None:
             self.st["lost"] += 1
