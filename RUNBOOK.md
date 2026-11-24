@@ -338,6 +338,31 @@ Watch from the Mac: `ssh -N -L 8240:127.0.0.1:8240 <NANO_USER>@<NANO_IP>`, then 
 
 Quick checks without the detector (copy `kinect_measure.py` to the Nano first): `LD_LIBRARY_PATH=~/.local/lib python3 ~/kinect_measure.py LABEL` (depth at the image centre). If the Kinect is stuck (`Failed to fetch const shift`), stop the container, rerun, or replug the Kinect's USB.
 
+### Live room map (Kinect -> Brev SLAM -> map)
+
+Walk a room holding the Kinect + Nano; Brev tracks the camera with cuVSLAM and the map page shows the path and a dot per person sighting. Design: `docs/superpowers/specs/2026-11-24-kinect-room-map-design.md`.
+
+1. **Brev** (map node, inside the Isaac container; Isaac Sim itself can stay stopped). Copy `kinect_link.py kinect_geometry.py kinect_map_state.py kinect_map_node.py kinect_map.html kinect_replay.py` to `/isaac-sim/` once, then:
+   ```bash
+   docker exec -d isim-isaac-sim-1 bash -c "bash /isaac-sim/run_vslam.sh /isaac-sim/kinect_map_node.py > /tmp/kmap.log 2>&1"
+   ```
+2. **Mac**, two terminals: the frame relay Nano -> Mac -> Brev, and the map page:
+   ```bash
+   bash nano_tunnel.sh <NANO_USER>@<NANO_IP> <INSTANCE_NAME> 8232
+   ```
+   ```bash
+   ssh -F ~/.brev/ssh_config -o ControlMaster=no -N -L 8233:127.0.0.1:8233 <INSTANCE_NAME>
+   ```
+3. **Nano** (copy `kinect_link.py` next to the detector once):
+   ```bash
+   bash ~/ji/data/nano_run_kinect.sh yolo/yolov8n_416x640.fp16.engine --brev 127.0.0.1:8232 --quiet
+   ```
+4. Open http://localhost:8233, hold the Kinect up facing into the room, click **New map**, hold still 2 s (levels the map from the Kinect's accelerometer), walk slowly.
+
+Every walk is recorded to `/isaac-sim/kinect_walks/<date_time>/` (~1 MB/s while the Nano streams: stop the Nano container when done). Replay: `bash /isaac-sim/run_vslam.sh /isaac-sim/kinect_replay.py /isaac-sim/kinect_walks/<walk> --runs 3`.
+
+Kinect USB drops: the whole Kinect sometimes disconnects (cable / plug tugged while walking: tape the cables). The detector reopens it by itself; if it loops on `watchdog: no Kinect frame`, stop the container, run `~/libfreenect/build/bin/freenect-camtest` until it prints frames, and start it again. USB power saving was turned off for the session with `echo on | sudo tee /sys/bus/usb/devices/*/power/control; echo -1 | sudo tee /sys/module/usbcore/parameters/autosuspend` (not permanent; it did not stop the drops).
+
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
