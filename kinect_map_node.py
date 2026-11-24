@@ -174,9 +174,85 @@ class Node:
                 c.close()
 
 
+def annotate(jpeg, header):
+    """The latest colour frame with the Nano's person boxes and distances drawn on it, as JPEG bytes."""
+    img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+    for p in header.get("people") or []:
+        x0, y0, x1, y1 = [int(round(v)) for v in p["box"]]
+        col = (0, 220, 0) if p.get("dist_m") is not None else (0, 165, 255)
+        cv2.rectangle(img, (x0, y0), (x1, y1), col, 2)
+        label = ("%.2f m" % p["dist_m"]) if p.get("dist_m") is not None else "no depth"
+        cv2.putText(img, label, (x0 + 3, max(y0 - 6, 14)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, 2)
+    return cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 75])[1].tobytes()
+
+
+def make_http(node):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    page = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kinect_map.html")
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            try:
+                if self.path == "/":
+                    body = open(page, "rb").read()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                elif self.path == "/events":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Cache-Control", "no-cache")
+                    self.end_headers()
+                    while True:                        # ends when the browser goes away (write raises)
+                        with node.lock:
+                            s = node.map.snapshot()
+                        s["link"] = dict(node.link, rec_dropped=node.rec.dropped,
+                                         nano_fps=(node.latest_header or {}).get("det_fps"))
+                        self.wfile.write(b"data: " + json.dumps(s).encode() + b"\n\n")
+                        self.wfile.flush()
+                        time.sleep(0.2)
+                elif self.path == "/camera.mjpg":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                    self.end_headers()
+                    last = None
+                    while True:
+                        jpeg, header = node.latest_jpeg, node.latest_header
+                        if jpeg is None or jpeg is last:
+                            time.sleep(0.05)
+                            continue
+                        last = jpeg
+                        out = annotate(jpeg, header)
+                        self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(out))
+                        self.wfile.write(out + b"\r\n")
+                else:
+                    self.send_error(404)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def do_POST(self):
+            if self.path == "/reset":
+                node.reset()
+                self.send_response(204)
+                self.end_headers()
+            else:
+                self.send_error(404)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", HTTP_PORT), H)
+    srv.daemon_threads = True
+    return srv
+
+
 def main():
     node = Node()
     threading.Thread(target=node.serve_frames, daemon=True).start()
+    threading.Thread(target=make_http(node).serve_forever, daemon=True).start()
+    log("map page on http://127.0.0.1:%d/" % HTTP_PORT)
     while True:
         time.sleep(5)
         with node.lock:
