@@ -288,6 +288,56 @@ switch_detector("nano")      # or switch_detector("brev") to go back to Faster R
 
 `/isaac-sim/people_detector.log` should say `nano: connected, model yolov8n_832x1280`, then log fps and the round trip (about 250-300 ms). If the Nano is unreachable, the camera feed shows "Nano detector offline" and no people are reported. Nano log: `docker logs -f nano_detector`.
 
+## 13. Kinect v1 people finder on the Jetson Nano
+
+Kinect for Xbox 360 + its USB/12 V adapter (wall power), USB into the Nano. The green LED must be on; without 12 V the Nano logs `error -71` and no Kinect appears in `lsusb`.
+
+### One-time setup (Nano)
+
+```bash
+sudo apt-get install -y cython3 python3-dev freeglut3-dev
+```
+
+libfreenect v0.7.5 is built from source into `~/.local` (no sudo). The apt cmake (3.10) is too old, so the build uses Kitware's cmake 3.27.9 unpacked in `~/tools`:
+
+```bash
+git clone --depth 1 --branch v0.7.5 https://github.com/OpenKinect/libfreenect.git ~/libfreenect
+cd ~/libfreenect && mkdir build && cd build
+~/tools/cmake-3.27.9-linux-aarch64/bin/cmake .. -DCMAKE_INSTALL_PREFIX=$HOME/.local -DBUILD_PYTHON3=ON \
+  -DBUILD_PYTHON2=OFF -DBUILD_FAKENECT=OFF -DCMAKE_BUILD_TYPE=Release -DCYTHON_EXECUTABLE=/usr/bin/cython3
+make -j4 && make install
+```
+
+The Python module cmake builds with Cython 0.26 is misnamed (`PyInit_cython0`); rebuild it by hand:
+
+```bash
+mkdir -p ~/libfreenect/pyfix && cd ~/libfreenect/pyfix
+cp ../wrappers/python/freenect.cython0.pyx freenect.pyx
+cython3 -3 -o freenect.c freenect.pyx
+gcc -shared -fPIC -O2 -o freenect.so freenect.c -I/usr/include/python3.6m -I../wrappers/c_sync -I../include \
+  -I$(python3 -c "import numpy;print(numpy.get_include())") -L$HOME/.local/lib -lfreenect_sync -lfreenect \
+  -Wl,-rpath,$HOME/.local/lib
+cp freenect.so ~/.local/lib/python3.6/site-packages/
+```
+
+USB permissions, and keep the webcam driver off the camera (then replug the Kinect):
+
+```bash
+sudo cp ~/libfreenect/platform/linux/udev/51-kinect.rules /etc/udev/rules.d/ && echo "blacklist gspca_kinect" | sudo tee /etc/modprobe.d/blacklist-kinect.conf && sudo rmmod gspca_kinect; sudo udevadm control --reload-rules
+```
+
+Copy `nano_kinect_people.py`, `nano_yolo.py` and `nano_run_kinect.sh` to `~/ji/data/` (the engine `yolo/yolov8n_416x640.fp16.engine` is already there).
+
+### Every session
+
+```bash
+bash ~/ji/data/nano_run_kinect.sh          # on the Nano; restarts by itself, log: docker logs -f nano_kinect
+```
+
+Watch from the Mac: `ssh -N -L 8240:127.0.0.1:8240 a@128.235.239.242`, then open http://localhost:8240 (colour with boxes and distances | depth). Options after the engine: `--min-score 0.35`, `--scale 1.026` (depth correction), `--quiet`.
+
+Quick checks without the detector (copy `kinect_measure.py` to the Nano first): `LD_LIBRARY_PATH=~/.local/lib python3 ~/kinect_measure.py LABEL` (depth at the image centre). If the Kinect is stuck (`Failed to fetch const shift`), stop the container, rerun, or replug the Kinect's USB.
+
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |

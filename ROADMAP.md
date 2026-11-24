@@ -274,13 +274,25 @@ What carries over from sections 3-4: the Nano setup, the YOLOv8n TensorRT engine
 
 ### Milestones
 
-1. **Get a depth camera.** RealSense **D455** (the model on the sim drone, so its settings match) or D435i. Both have an IMU. Without depth there is no distance worth having and no map. *Blocker for everything below.*
+1. **Get a depth camera.** *(Done: Kinect v1, see below.)* RealSense **D455** (the model on the sim drone, so its settings match) or D435i. Both have an IMU. Without depth there is no distance worth having and no map. *Blocker for everything below.*
 2. **Live detection on the Nano:** RealSense frames into `nano_detector.py`, boxes on screen. Expect better detection than in the sim: YOLO is trained on people seen from eye level, not from above.
 3. **Distances onboard (was "phase 2"):** the current depth check fits the floor seen from above, which does not exist for a forward-looking camera. New check: the nearest solid depth cluster inside each person box gives the person's pixels, distance and 3D point. It runs on the Nano, which then outputs finished people by itself.
 4. **Map:** the Nano streams colour JPEG + depth PNG and its people over Wi-Fi to Brev. cuVSLAM tracks the camera, each person is placed at camera pose + their 3D point, and the dashboard plots the path and the people. There is no floor plan in the real world; walls drawn from depth could come later.
 5. **Demo + report:** a walk through a room or hallway with the live map; distance accuracy measured against a tape measure.
 
 Optional, in the sim: place detected people with the SLAM pose instead of the true pose (about an hour). It is the same logic as milestone 4, and the sim is the only place its accuracy can be measured.
+
+### Camera: Kinect v1 instead of a RealSense (2026-11-24)
+
+We use a **Kinect for Xbox 360 (v1)** on a VSEER USB + 12 V adapter. libfreenect runs it on the Nano (USB 2.0): colour + depth 640x480 at 30 fps, depth registered to the colour image, usable range about 0.5-4.5 m. Setup in RUNBOOK section 13. Milestones 1-3 are done with it.
+
+**Depth vs tape measure** (centre patch, 30 frames): 1.00 m -> 977 mm, 2.00 m -> 1947 mm, steady to 3-10 mm. The Kinect reads about 2.5% short, so distances are multiplied by **1.026** (`--scale`). 3 m not checked.
+
+**Live detector** (`nano_kinect_people.py`, container `nano_kinect`): YOLOv8n 416x640 TensorRT, **~10 fps** (detection 58 ms). Distance = nearest solid 10 cm depth cluster in the middle of the person box (central 50% width, 15-75% height), then x 1.026; 3D point from fx = fy = 525. Output: JSON line per frame + a live MJPEG view (colour | depth) on the Nano's 127.0.0.1:8240.
+
+Walk test, one person, 45 s (493 frames): detected in every frame; standing still at ~1.9 m and ~3.15 m the distance varied by about +-5 cm. Bug found and fixed: closer than ~0.5 m the body has no depth, only the wall behind it, which gave 3.7-4.1 m; now reported as "too close" when under 40% of the box has depth. Not yet tested: two or more people, people partly hidden.
+
+Gotcha: a Kinect whose stream is cut off (process killed) stays stuck ("Failed to fetch const shift") until it is replugged. The detector now closes the stream on stop and USB-resets the Kinect by itself if it cannot open it.
 
 ### Risks
 
