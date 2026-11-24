@@ -16,6 +16,7 @@
 # behind the person is farther, so it never wins over the person; things in front (a chair back) can, if they
 # cover most of the box. Kinect v1 reads ~2.5% short here (tape check 1 m / 2 m, 2026-11-24) -> * DEPTH_SCALE.
 import argparse
+import ctypes
 import json
 import signal
 import sys
@@ -28,6 +29,7 @@ import cv2
 import numpy as np
 import freenect
 
+from kinect_link import FrameSender, pack_frame
 from nano_yolo import YoloPerson
 
 # Kinect v1 colour camera (depth is registered to it by libfreenect), nominal intrinsics for 640x480
@@ -107,6 +109,64 @@ class Grabber:
         raise RuntimeError("Kinect not responding (is the 12 V adapter plugged in?)")
 
 
+class Encoder:
+    """JPEG/PNG-encodes frames for Brev in its own thread (cv2 releases the GIL), newest frame wins, so streaming
+    costs the detector loop almost nothing (encoding in the loop: 10.5 -> 7.4 fps)."""
+
+    def __init__(self, sender, scale):
+        self.sender, self.scale = sender, scale
+        self.cv = threading.Condition()
+        self.item = None
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def put(self, item):
+        with self.cv:
+            self.item = item
+            self.cv.notify()
+
+    def run(self):
+        while True:
+            with self.cv:
+                while self.item is None:
+                    self.cv.wait()
+                (header, rgb, depth), self.item = self.item, None
+            ok1, cj = cv2.imencode(".jpg", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 90])
+            dmm = np.clip(depth.astype(np.float32) * self.scale, 0, 65535).astype(np.uint16)  # mm, corrected
+            ok2, dp = cv2.imencode(".png", dmm, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+            if ok1 and ok2:
+                self.sender.put(pack_frame(header, cj.tobytes(), dp.tobytes()))
+
+
+class _Tilt(ctypes.Structure):  # freenect_raw_tilt_state (libfreenect.h)
+    _fields_ = [("ax", ctypes.c_int16), ("ay", ctypes.c_int16), ("az", ctypes.c_int16),
+                ("angle", ctypes.c_int8), ("status", ctypes.c_int)]
+
+
+_accel_libs = []
+
+
+def read_accel():
+    """Gravity as measured by the Kinect head's accelerometer, in OPTICAL axes (x right, y down, z forward), m/s^2,
+    or None. Probe 2026-11-24 (head tilted ~11 deg up): Kinect axes read (0.0, 10.2, 2.0): y = optical down, z =
+    optical BACKWARD (camera pitched up -> gravity has -z in optical). x sign from handedness (check by rolling)."""
+    try:
+        if not _accel_libs:
+            sync = ctypes.CDLL("libfreenect_sync.so")
+            core = ctypes.CDLL("libfreenect.so")
+            sync.freenect_sync_get_tilt_state.argtypes = [ctypes.POINTER(ctypes.POINTER(_Tilt)), ctypes.c_int]
+            core.freenect_get_mks_accel.argtypes = [ctypes.POINTER(_Tilt)] + [ctypes.POINTER(ctypes.c_double)] * 3
+            _accel_libs.extend([sync, core])
+        sync, core = _accel_libs
+        p = ctypes.POINTER(_Tilt)()
+        if sync.freenect_sync_get_tilt_state(ctypes.byref(p), 0) != 0:
+            return None
+        x, y, z = ctypes.c_double(), ctypes.c_double(), ctypes.c_double()
+        core.freenect_get_mks_accel(p, ctypes.byref(x), ctypes.byref(y), ctypes.byref(z))
+        return [round(-x.value, 3), round(y.value, 3), round(-z.value, 3)]
+    except OSError:
+        return None
+
+
 def colour_depth(depth):
     v = np.clip((depth.astype(np.float32) - MIN_D) / (4500 - MIN_D) * 255, 0, 255).astype(np.uint8)
     img = cv2.applyColorMap(255 - v, cv2.COLORMAP_JET)
@@ -174,6 +234,8 @@ def main():
     ap.add_argument("--min-score", type=float, default=0.35)
     ap.add_argument("--scale", type=float, default=1.026, help="depth correction factor (tape check)")
     ap.add_argument("--quiet", action="store_true", help="no per-frame JSON on stdout")
+    ap.add_argument("--brev", default="", help="HOST:PORT: also stream colour + depth + people to kinect_map_node.py "
+                                               "(e.g. 127.0.0.1:8232 through nano_tunnel.sh)")
     a = ap.parse_args()
 
     det = YoloPerson(a.engine, min_score=a.min_score)
@@ -187,10 +249,19 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
+    sender = None
+    if a.brev:
+        host, port = a.brev.rsplit(":", 1)
+        sender = FrameSender(host, int(port))
+        encoder = Encoder(sender, a.scale)
+        print("streaming to Brev via %s" % a.brev, file=sys.stderr, flush=True)
+    frame_no, accel, accel_t, stats_t = 0, None, 0.0, time.time()
+
     grab = Grabber()
     fps, t_last, n = 0.0, time.time(), 0
     while True:
         rgb, depth = grab.get()
+        t_grab_ns = int(time.time() * 1e9)
         t0 = time.time()
         boxes = [b for b in det(rgb) if b[3] - b[1] >= MIN_BOX_H]
         t_det = time.time() - t0
@@ -209,6 +280,17 @@ def main():
         now = time.time()
         if now - t_last >= 1.0:
             fps, t_last, n = n / (now - t_last), now, 0
+        if sender is not None:
+            if now - accel_t >= 1.0:
+                accel, accel_t = read_accel(), now
+            frame_no += 1
+            header = {"n": frame_no, "t_ns": t_grab_ns, "K": [640, 480, FX, FY, CX, CY], "det_fps": round(fps, 1),
+                      "accel": accel,
+                      "people": [{k: v for k, v in p.items() if k != "uv"} for p in people]}
+            encoder.put((header, rgb, depth))
+            if now - stats_t >= 5.0:
+                print("brev link:", json.dumps(sender.stats), file=sys.stderr, flush=True)
+                stats_t = now
         view = draw(rgb, depth, people, fps)
         ok, jpg = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 80])
         with Shared.lock:
