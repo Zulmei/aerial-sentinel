@@ -2,6 +2,7 @@
 import math
 import os
 import sys
+import types
 
 import numpy as np
 
@@ -136,6 +137,56 @@ def test_pose_jump_treated_as_lost():
     m.on_frame(hdr(300000000), RGB, DEPTH_OK)                          # new tracker continues from the good pose
     s = m.snapshot()
     assert f.made == 2 and abs(s["cam"]["x"]) < 1e-9 and abs(s["cam"]["y"]) < 1e-9
+
+
+class FakeOdom(Fake):
+    """Like Fake, but results are (SLAM pose, odometry pose) and the trackers have T_odom, as CuvslamTracker does."""
+
+    def __call__(self, K):
+        trk = super().__call__(K)
+        track = trk.track
+
+        def split(t_ns, rgb, depth):
+            (slam, trk.T_odom), lc = track(t_ns, rgb, depth)
+            return slam, lc
+        trk.track = split
+        return trk
+
+
+def test_odometry_jump_treated_as_lost():
+    f = FakeOdom([(T_at(5, 0, 0), T_at(5, 0, 0)), (T_at(9, 0, 0), T_at(9, 0, 0)), (np.eye(4), np.eye(4))])
+    m = MapState(f)
+    m.on_frame(hdr(100000000), RGB, DEPTH_OK)
+    m.on_frame(hdr(200000000, [person([0, 0, 2])]), RGB, DEPTH_OK)   # 4 m in 0.1 s
+    s = m.snapshot()
+    assert s["state"] == "lost" and s["unplaced"] == 1 and s["dots"] == [] and s["jumps"] == 1
+    m.on_frame(hdr(300000000), RGB, DEPTH_OK)                          # new tracker: not compared with the old one's 5 m
+    s = m.snapshot()
+    assert f.made == 2 and s["jumps"] == 1 and s["state"] == "tracking" and abs(s["cam"]["y"]) < 1e-9
+
+
+def test_slam_correction_with_steady_odometry_is_kept():
+    f = FakeOdom([(np.eye(4), np.eye(4)), (T_at(0, 0, -1.5), T_at(0, 0, 0.1)), (T_at(0, 0, -1.4), T_at(0, 0, 0.2))])
+    m = MapState(f)
+    for k in (1, 2, 3):
+        m.on_frame(hdr(k * 100000000), RGB, DEPTH_OK)
+    s = m.snapshot()
+    assert f.made == 1 and s["jumps"] == 0 and s["lost"] == 0 and abs(s["cam"]["x"] + 1.4) < 1e-9
+
+
+def test_cuvslam_tracker_gives_the_guard_its_odometry_pose():
+    sys.modules.setdefault("cv2", types.ModuleType("cv2"))             # imported by the node, not used here
+    from kinect_map_node import CuvslamTracker
+
+    def pose(x):
+        return types.SimpleNamespace(rotation=[0, 0, 0, 1], translation=[x, 0, 0])
+    trk = CuvslamTracker.__new__(CuvslamTracker)                       # without starting cuVSLAM
+    trk.n, trk.lc = 0, 0
+    for slam, want in ((pose(1), 1), (None, 2)):                       # no SLAM pose: the odometry pose is returned
+        est = types.SimpleNamespace(world_from_rig=types.SimpleNamespace(pose=pose(2)))
+        trk.trk = types.SimpleNamespace(track=lambda *a, **k: (est, slam))
+        T, _ = trk.track(100, RGB, DEPTH_OK)
+        assert T[0, 3] == want and trk.T_odom[0, 3] == 2
 
 
 def test_jump_after_no_depth_gap_treated_as_lost():
