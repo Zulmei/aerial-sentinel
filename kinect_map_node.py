@@ -69,7 +69,8 @@ class CuvslamTracker:
                 pass
         if odom.world_from_rig is None:
             return None, self.lc
-        return pose_to_T(slam_pose if slam_pose is not None else odom.world_from_rig.pose), self.lc
+        self.T_odom = pose_to_T(odom.world_from_rig.pose)      # for MapState's jump guard
+        return self.T_odom if slam_pose is None else pose_to_T(slam_pose), self.lc
 
 
 class Recorder:

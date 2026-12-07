@@ -16,6 +16,7 @@ MAX_PATH, MAX_DOTS = 2000, 5000
 # Walk 2026-11-24: with the Kinect set down facing the desk (10-13% valid depth) cuVSLAM did not report "lost" but
 # jumped 4-6 m per frame. Such frames are not tracked, and a move > MAX_JUMP_M + MAX_SPEED_MPS * seconds since the
 # last good pose counts as lost (an 8 m jump right after a no-depth gap got through a fixed 1 s window).
+# Measured on the tracker's odometry pose (its T_odom) if it has one: a loop closure may move the SLAM pose further.
 TRACK_VALID_FRAC = 0.25
 MAX_JUMP_M = 1.0
 MAX_SPEED_MPS = 1.5   # plus this much per second since the last good pose (gaps after "no depth view")
@@ -108,7 +109,7 @@ class MapState:
             self.st["unplaced"] += len(people)
             return
         if self.trk is None:
-            self.trk = self.factory(header["K"])
+            self.trk, self.last_odom = self.factory(header["K"]), None
         t0 = time.perf_counter()
         T_track, lc = self.trk.track(t, rgb, depth)
         self.ms = (self.ms + [(time.perf_counter() - t0) * 1000])[-100:]
@@ -121,8 +122,10 @@ class MapState:
                     self.st["restarts"] += 1
                 self.anchor = anchor_for(self.last_W if self.last_W is not None else np.eye(4), T_track)
             W = T_world(self.anchor, T_track)
-            if self.last_W is not None and self.last_good_t is not None and \
-                    np.linalg.norm(W[:3, 3] - self.last_W[:3, 3]) > \
+            odom = getattr(self.trk, "T_odom", None)
+            if odom is None:
+                odom = T_track
+            if self.last_odom is not None and np.linalg.norm(odom[:3, 3] - self.last_odom[:3, 3]) > \
                     MAX_JUMP_M + MAX_SPEED_MPS * (t - self.last_good_t) / 1e9:
                 self.st["jumps"] += 1                  # faster than anyone walks with a camera
                 W = None
@@ -135,7 +138,7 @@ class MapState:
             if self.anchor is not None:            # restart from the last good pose on the next frame
                 self.trk, self.anchor = None, None
             return
-        self.last_W, self.last_good_t = W, t
+        self.last_W, self.last_good_t, self.last_odom = W, t, odom
         self.st["state"] = "tracking"
         x, y, _ = to_floor(self.R, W[:3, 3])
         self.cam = {"x": x, "y": y, "heading": heading(self.R, W)}
