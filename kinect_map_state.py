@@ -8,6 +8,7 @@ import time
 import numpy as np
 
 from kinect_geometry import T_world, anchor_for, heading, level_from_gravity, place, to_floor
+from kinect_people_tracks import PeopleTracks
 
 START_MEDIAN_MM = 600       # tracking starts on the first frame with median valid depth > 0.6 m ...
 START_VALID_FRAC = 0.30     # ... and > 30% valid pixels
@@ -56,6 +57,7 @@ def floor_gravity(depth, K, iters=200, tol_m=0.03, seed=0):
 class MapState:
     def __init__(self, tracker_factory):
         self.factory = tracker_factory
+        self.people = PeopleTracks()
         self.reset()
 
     def reset(self):
@@ -67,6 +69,7 @@ class MapState:
         self.st = {"state": "waiting", "frames": 0, "lost": 0, "restarts": 0, "loop_closures": 0, "skipped": 0,
                    "unplaced": 0, "people_now": 0, "jumps": 0}
         self.ms, self.t_in = [], []
+        self.people.reset()
 
     def _update_level(self, header, depth):
         if self.level_frozen:
@@ -140,13 +143,16 @@ class MapState:
         x, y, _ = to_floor(self.R, W[:3, 3])
         self.cam = {"x": x, "y": y, "heading": heading(self.R, W)}
         self.path.append([x, y])
+        seen = []
         for p in people:
             if p.get("dist_m") is None or not p.get("xyz_m"):
                 self.st["unplaced"] += 1
                 continue
             px, py, pz = to_floor(self.R, place(W, p["xyz_m"]))
             self.dots.append((t, px, py, pz, p["dist_m"]))
+            seen.append((px, py))
         del self.dots[:-MAX_DOTS]
+        self.people.update(t, seen)
 
     def snapshot(self):
         path = self.path
@@ -159,6 +165,7 @@ class MapState:
         s = dict(self.st)
         s.update(path=path, cam=self.cam, level=self.level, fps_in=round(fps, 1),
                  slam_ms=round(float(np.mean(self.ms)), 1) if self.ms else 0.0,
+                 people=self.people.snapshot(now),
                  dots=[{"x": x, "y": y, "z": z, "dist_m": d, "age_s": round((now - t) / 1e9, 1)}
                        for (t, x, y, z, d) in self.dots])
         return s

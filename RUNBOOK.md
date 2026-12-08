@@ -358,6 +358,7 @@ Walk a room holding the Kinect + Nano; Brev tracks the camera with cuVSLAM and t
    bash ~/ji/data/nano_run_kinect.sh yolo/yolov8n_416x640.fp16.engine --brev 127.0.0.1:8232 --quiet
    ```
 4. Open http://localhost:8233, hold the Kinect up facing into the room, click **New map**, hold still 2 s (levels the map from the Kinect's accelerometer), walk slowly.
+   The map has two views (buttons top right, or `?view=simple` / `?view=detailed` in the address): **Radar** (default) = you at the centre facing up, one blip per tracked person with an arrow when they walk and a short trail, hollow ring = last seen (fades over 30 s); **Detailed** = walked path + every sighting dot. People are tracked in `kinect_people_tracks.py` (nearest match within 0.8 m, direction over ~1 s; copy it to `/isaac-sim/` with the other files).
 
 Every walk is recorded to `/isaac-sim/kinect_walks/<date_time>/` (~1 MB/s while the Nano streams: stop the Nano container when done). Replay: `bash /isaac-sim/run_vslam.sh /isaac-sim/kinect_replay.py /isaac-sim/kinect_walks/<walk> --runs 3`.
 
