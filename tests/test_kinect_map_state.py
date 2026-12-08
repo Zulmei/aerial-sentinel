@@ -180,6 +180,18 @@ def test_zero_accel_ignored():
     assert all(math.isfinite(d["x"]) for d in s["dots"])
 
 
+def test_people_tracks_in_snapshot():
+    m = MapState(Fake([np.eye(4)] * 3))
+    for i in range(3):
+        m.on_frame(hdr(100 + i * 100000000, [person([0, 0, 2])]), RGB, DEPTH_OK)
+    s = m.snapshot()
+    d = s["dots"][-1]
+    assert len(s["people"]) == 1 and s["people"][0]["live"]
+    assert abs(s["people"][0]["x"] - d["x"]) < 1e-3 and abs(s["people"][0]["y"] - d["y"]) < 1e-3
+    m.reset()
+    assert m.snapshot()["people"] == []
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):

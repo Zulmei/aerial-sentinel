@@ -198,7 +198,7 @@ def make_http(node):
 
         def do_GET(self):
             try:
-                if self.path == "/":
+                if self.path.split("?")[0] == "/":
                     body = open(page, "rb").read()
                     self.send_response(200)
                     self.send_header("Content-Type", "text/html; charset=utf-8")

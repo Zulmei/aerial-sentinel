@@ -22,6 +22,11 @@
            font-size: 14px; cursor: pointer; }
   .legend { color: var(--muted); font-size: 12px; position: absolute; left: 12px; bottom: 10px; }
   .legend b { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px 0 10px; }
+  .views { position: absolute; top: 10px; right: 10px; display: flex; background: #0c0f13; border-radius: 6px;
+           padding: 3px; gap: 3px; z-index: 2; }
+  .views button { width: auto; padding: 5px 12px; background: transparent; color: var(--muted); font-size: 13px; }
+  .views button.on { background: #2d6cdf; color: #fff; }
+  #mapwrap.radar { background: #050b07; }
   @media (max-width: 800px) { main { flex-direction: column; height: auto; } #mapwrap { height: 60vh; }
                               aside { width: 100%; } }
 </style>
@@ -30,7 +35,10 @@
 <main>
   <div id="mapwrap">
     <canvas id="map"></canvas>
-    <div class="legend"><b style="background:var(--path);border-radius:0;height:3px"></b>walked path
+    <div class="views"><button id="v-radar">Radar</button><button id="v-detailed">Detailed</button></div>
+    <div class="legend" id="leg-radar">you at the centre, facing up · <b style="background:#7dffa8"></b>person
+      (arrow = walking direction) <b style="background:transparent;border:1px solid #3f8f5c"></b>last seen</div>
+    <div class="legend" id="leg-detailed"><b style="background:var(--path);border-radius:0;height:3px"></b>walked path
       <b style="background:var(--cam)"></b>camera <b style="background:var(--dot)"></b>person (last 30 s)
       <b style="background:var(--dot-old)"></b>older</div>
   </div>
@@ -53,11 +61,105 @@
 const cv = document.getElementById("map"), ctx = cv.getContext("2d");
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 let S = null;
+let view = new URLSearchParams(location.search).get("view") === "detailed" ? "detailed"
+  : new URLSearchParams(location.search).get("view") === "simple" ? "radar" : (localStorage.getItem("mapView") || "radar");
 
-function draw() {
+function setView(v) {
+  view = v; localStorage.setItem("mapView", v);
+  document.getElementById("v-radar").className = v === "radar" ? "on" : "";
+  document.getElementById("v-detailed").className = v === "detailed" ? "on" : "";
+  document.getElementById("leg-radar").style.display = v === "radar" ? "" : "none";
+  document.getElementById("leg-detailed").style.display = v === "detailed" ? "" : "none";
+  document.getElementById("mapwrap").className = v === "radar" ? "radar" : "";
+  draw();
+}
+
+// ---- Radar view: egocentric scanner. You (the camera) at the centre, facing up; a pulse sweeps outward and each
+// person's blip flares as it passes, then fades back to a glow. Walking people get a direction arrow and a trail.
+const PULSE_S = 1.8, FOV = 57 * Math.PI / 180;   // Kinect v1 colour camera: ~57 deg wide
+let range = 4;
+function drawRadar(W, H, now) {
+  const G = "125,255,168";                                  // phosphor green
+  const R = Math.min(W, H) / 2 - 28, ox = W / 2, oy = H / 2;
+  ctx.fillStyle = "#050b07"; ctx.fillRect(0, 0, W, H);
+  // range: fits everyone on the radar, 2 m steps, at least 4 m; eased so it does not jump
+  let far = 0; const people = S ? S.people || [] : [];
+  const cam = S ? S.cam : { x: 0, y: 0, heading: 0 }, h = cam.heading;
+  const rel = p => { const dx = p[0] - cam.x, dy = p[1] - cam.y;            // floor -> (forward, left) of the camera
+    return [dx * Math.cos(h) + dy * Math.sin(h), -dx * Math.sin(h) + dy * Math.cos(h)]; };
+  for (const p of people) { const [f, l] = rel([p.x, p.y]); far = Math.max(far, Math.hypot(f, l)); }
+  const want = Math.max(4, Math.ceil((far + 0.6) / 2) * 2);
+  range += (want - range) * 0.05;
+  const k = R / range, scr = (f, l) => [ox - l * k, oy - f * k];
+  // field of view wedge
+  const grd = ctx.createRadialGradient(ox, oy, 0, ox, oy, R);
+  grd.addColorStop(0, `rgba(${G},0.16)`); grd.addColorStop(1, `rgba(${G},0.02)`);
+  ctx.fillStyle = grd; ctx.beginPath(); ctx.moveTo(ox, oy);
+  ctx.arc(ox, oy, R, -Math.PI / 2 - FOV / 2, -Math.PI / 2 + FOV / 2); ctx.closePath(); ctx.fill();
+  // rings every metre (labelled every 2 m) and cross hairs
+  ctx.lineWidth = 1; ctx.font = "11px ui-monospace, monospace"; ctx.textAlign = "left";
+  for (let m = 1; m <= Math.floor(range); m++) {
+    ctx.strokeStyle = `rgba(${G},${m % 2 ? 0.10 : 0.22})`; ctx.beginPath(); ctx.arc(ox, oy, m * k, 0, 2 * Math.PI); ctx.stroke();
+    if (m % 2 === 0) { ctx.fillStyle = `rgba(${G},0.45)`; ctx.fillText(m + " m", ox + 4, oy - m * k + 13); }
+  }
+  ctx.strokeStyle = `rgba(${G},0.25)`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(ox, oy, R, 0, 2 * Math.PI); ctx.stroke();
+  ctx.strokeStyle = `rgba(${G},0.08)`; ctx.lineWidth = 1; ctx.beginPath();
+  ctx.moveTo(ox - R, oy); ctx.lineTo(ox + R, oy); ctx.moveTo(ox, oy - R); ctx.lineTo(ox, oy + R); ctx.stroke();
+  // pulse
+  const ph = (now / 1000 % PULSE_S) / PULSE_S, pr = ph * R;
+  ctx.strokeStyle = `rgba(${G},${0.55 * (1 - ph)})`; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(ox, oy, pr, 0, 2 * Math.PI); ctx.stroke();
+  // people
+  for (const p of people) {
+    const [f, l] = rel([p.x, p.y]), d = Math.hypot(f, l), [sx, sy] = scr(f, l);
+    if (d * k > R + 2) continue;
+    // time since the pulse passed this blip -> flare that decays
+    const since = ((ph - Math.min(d * k / R, 1)) + 1) % 1 * PULSE_S, flare = Math.exp(-since * 2.2);
+    if (p.live) {
+      if (p.moving && p.trail.length > 1) {                // trail: fading dots
+        p.trail.forEach((q, i) => { const [tf, tl] = rel(q), [tx, ty] = scr(tf, tl);
+          ctx.fillStyle = `rgba(${G},${0.35 * (i + 1) / p.trail.length})`;
+          ctx.beginPath(); ctx.arc(tx, ty, 2, 0, 2 * Math.PI); ctx.fill(); });
+      }
+      const a = 0.45 + 0.55 * flare;
+      const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, 22);
+      glow.addColorStop(0, `rgba(${G},${0.55 * a})`); glow.addColorStop(1, `rgba(${G},0)`);
+      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(sx, sy, 22, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = `rgba(${G},${a})`; ctx.beginPath(); ctx.arc(sx, sy, 7, 0, 2 * Math.PI); ctx.fill();
+      if (p.moving) {                                       // walking direction, relative to where you face
+        const r = p.heading - h, ux = -Math.sin(r), uy = -Math.cos(r), L = 26;
+        const tx = sx + ux * L, ty = sy + uy * L;
+        ctx.strokeStyle = `rgba(${G},${a})`; ctx.fillStyle = `rgba(${G},${a})`; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(sx + ux * 9, sy + uy * 9); ctx.lineTo(tx, ty); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(tx + ux * 7, ty + uy * 7);
+        ctx.lineTo(tx - uy * 6, ty + ux * 6); ctx.lineTo(tx + uy * 6, ty - ux * 6); ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = `rgba(${G},0.8)`; ctx.font = "12px ui-monospace, monospace";
+      ctx.fillText(d.toFixed(1) + " m", sx + 11, sy - 9);
+    } else {                                                // last seen: hollow ring, fades over 30 s
+      const a = Math.max(0.08, 0.5 * (1 - p.age_s / 30)) * (0.6 + 0.4 * flare);
+      ctx.strokeStyle = `rgba(${G},${a})`; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(sx, sy, 7, 0, 2 * Math.PI); ctx.stroke();
+    }
+  }
+  // you
+  ctx.fillStyle = "#e6ffe9"; ctx.beginPath(); ctx.moveTo(ox, oy - 11); ctx.lineTo(ox - 7, oy + 7);
+  ctx.lineTo(ox, oy + 3); ctx.lineTo(ox + 7, oy + 7); ctx.closePath(); ctx.fill();
+  // header
+  const live = people.filter(p => p.live), mov = live.filter(p => p.moving).length;
+  ctx.font = "13px ui-monospace, monospace"; ctx.textAlign = "left"; ctx.fillStyle = `rgba(${G},0.85)`;
+  ctx.fillText(`${live.length} ${live.length === 1 ? "person" : "people"} · ${mov} moving`, 14, 24);
+  if (!S || S.state !== "tracking") { ctx.fillStyle = "#ff6b6b";
+    ctx.fillText(S ? "SLAM " + S.state : "offline", 14, 44); }
+}
+
+function loop(t) { if (view === "radar") draw(t); requestAnimationFrame(loop); }
+
+function draw(now) {
   const r = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
   if (cv.width !== W * r || cv.height !== H * r) { cv.width = W * r; cv.height = H * r; }
   ctx.setTransform(r, 0, 0, r, 0, 0); ctx.clearRect(0, 0, W, H);
+  if (view === "radar") return drawRadar(W, H, typeof now === "number" ? now : performance.now());
   if (!S) return;
   // bounds of everything drawn, 1 m margin, at least 4 m across; floor x = up on screen, floor y (left) = left
   const pts = S.path.filter(p => p).concat(S.dots.map(d => [d.x, d.y])).concat([[S.cam.x, S.cam.y], [0, 0]]);
@@ -104,7 +206,7 @@ function update(s) {
   text("lost", s.lost + " / " + s.restarts + " / " + s.loop_closures);
   text("level", s.level);
   text("link", (s.link.connected ? "Nano connected, " : "Nano offline, ") + s.link.mbps + " MB/s");
-  draw();
+  if (view !== "radar") draw();
 }
 
 let es;
@@ -115,6 +217,9 @@ function connect() {
 }
 connect();
 window.addEventListener("resize", draw);
+document.getElementById("v-radar").onclick = () => setView("radar");
+document.getElementById("v-detailed").onclick = () => setView("detailed");
+setView(view); requestAnimationFrame(loop);
 document.getElementById("reset").onclick = () => fetch("/reset", { method: "POST" });
 </script>
 </body>
