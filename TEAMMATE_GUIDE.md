@@ -4,6 +4,8 @@ This guide is for teammates who need to open and work on the Aerial Sentinel dro
 
 Read the whole guide once before your first session. After that, the **Quick checklist** at the end is enough.
 
+> **New team or new cloud instance? Start with [HANDOVER.md](HANDOVER.md).** It explains what works, the costs, and how to build everything on a fresh Brev instance. This page assumes an instance that is already set up.
+
 ---
 
 ## 0. How this works (the 30-second version)
@@ -30,9 +32,9 @@ Read the whole guide once before your first session. After that, the **Quick che
 | Item | Notes |
 |---|---|
 | Google Chrome | Other browsers may not stream the simulation correctly. |
-| A Brev account with access to the project instance | Ask the project owner to add you. **[Owner: fill in how teammates get access, e.g. invite link or shared org name.]** |
-| The instance name | **[Owner: fill in the instance name.]** |
-| Access to the GitHub repo | **[Owner: fill in repo link.]** You will download and upload `drone_project.usd` here. |
+| A Brev account with access to the project instance | Ask whoever owns the Brev organization to invite you. A new team with no instance yet creates its own Brev account and follows [HANDOVER.md](HANDOVER.md) to build one. |
+| The instance name | Shown on the Brev **Compute** page, or with `brev ls` on your laptop. |
+| Access to the GitHub repo | https://github.com/Zulmei/aerial-sentinel (ask the repo owner to add you to push). You will download and upload `drone_project.usd` here. |
 | A stable internet connection | Home Wi-Fi is fine. A very restrictive network (school, workplace, some public Wi-Fi) may block the ports. A phone hotspot is the fallback. |
 
 Terminal commands in this guide are typed in the **Brev terminal in your browser** (not on your own computer), so it works the same on Windows, Mac, and Linux.
@@ -125,12 +127,11 @@ ISAACSIM_HOST=<NEW_IP> ISAAC_SIM_IMAGE=nvcr.io/nvidia/isaac-sim:6.0.0 \
 Rebuilding creates a fresh, empty container, so you must copy the project files back in. First put the latest files from the GitHub repo in `~/aerial-sentinel` on the instance (`git pull` if it is a clone, or upload them through JupyterLab), then:
 
 ```
-docker cp ~/PegasusSimulator/extensions/pegasus.simulator/pegasus/simulator/assets/Robots/Iris isim-isaac-sim-1:/isaac-sim/Iris
 cd ~/aerial-sentinel
-for f in drone_project.usd people_static *.py *.sh dashboard.html; do docker cp "$f" isim-isaac-sim-1:/isaac-sim/; done
+for f in drone_project.usd people_static *.py *.sh *.html; do docker cp "$f" isim-isaac-sim-1:/isaac-sim/; done
 ```
 
-The `people_static` folder must sit next to `drone_project.usd`, or the 24 people disappear from the scene.
+The `people_static` folder must sit next to `drone_project.usd`, or the 24 people disappear from the scene. The Iris drone is saved inside `drone_project.usd`, so nothing from PegasusSimulator has to be copied.
 
 **Optional check** that the viewer has the right IP. The first command should print a file name. The second should print nothing (replace `<OLD_IP>` with the previous IP):
 
@@ -264,7 +265,7 @@ claude mcp add --transport stdio isaac-sim -- ~/isaac-mcp-venv/bin/python ~/aeri
 ### Every session
 
 1. Finish Sections 2 to 7 so Isaac Sim is running and the scene is open.
-2. The Python server extension (`isaacsim.code_editor.python_server`) now switches on automatically. If step 3 shows nothing, turn it on in **Window > Extensions**.
+2. The Python server extension (`isaacsim.code_editor.python_server`) switches on automatically once it has been set to **Autoload**. On a new instance it is not: turn it on in **Window > Extensions** and tick **Autoload** ([HANDOVER.md](HANDOVER.md), step 5).
 3. In the Brev terminal, check it is listening (you should see a line on `127.0.0.1:8226`):
 
    ```
@@ -361,7 +362,7 @@ You need the Brev CLI on your computer, signed in (Section 10's one-time setup, 
 | "No offer is received from remote" | Isaac Sim was still loading, or a stuck session | Close the tab. Run `docker restart isim-isaac-sim-1` **once**. Wait for a new "app ready" line. Reconnect |
 | "Waiting for stream..." for several minutes | Video port 47998 blocked, or Isaac Sim still loading | Check the log (Section 6), then try your phone's hotspot |
 | Viewer page loads, but the stream never connects after the instance restarted | The instance got a new IP | Section 5, Case B1 |
-| Iris drone or the 24 people missing in the scene | Container was recreated, or `people_static` was not copied | Re-run the `docker cp` commands in Section 5, Case B2 |
+| Drone or the 24 people missing in the scene | Container was recreated, or `people_static` was not copied | Re-run the `docker cp` commands in Section 5, Case B2 |
 | Dashboard page does not load | The 8230 tunnel is not running | Section 12 step 1 |
 | Dashboard says "no connection to the dashboard node" | The dashboard was not started | Run the start command in Section 7 again (with the simulation stopped) |
 | Scene is old or missing my changes | Someone else saved over it, or the container was rebuilt | Download the latest `drone_project.usd` from GitHub, upload it to the instance, and `docker cp` it in |

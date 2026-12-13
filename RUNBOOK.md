@@ -2,6 +2,8 @@
 
 How to start the cloud instance, launch Isaac Sim, and open the project. Commands run in the Brev terminal (Instance page > **Open Notebook** > **Terminal**) unless marked "Mac".
 
+> **New team or new cloud instance? Start with [HANDOVER.md](HANDOVER.md).** It explains what works, the costs, and how to build everything on a fresh Brev instance. This page assumes an instance that is already set up.
+
 ## 1. Start the instance
 
 1. Go to the Brev **Compute** page and open the instance.
@@ -54,12 +56,11 @@ ISAACSIM_HOST=<NEW_IP> ISAAC_SIM_IMAGE=nvcr.io/nvidia/isaac-sim:6.0.0 \
 Then copy the project files back in, because a recreated container starts empty. Put the latest files from the GitHub repo in `~/aerial-sentinel` on the instance first (`git pull` if it is a clone, or upload them through JupyterLab), then:
 
 ```
-docker cp ~/PegasusSimulator/extensions/pegasus.simulator/pegasus/simulator/assets/Robots/Iris isim-isaac-sim-1:/isaac-sim/Iris
 cd ~/aerial-sentinel
-for f in drone_project.usd people_static *.py *.sh dashboard.html; do docker cp "$f" isim-isaac-sim-1:/isaac-sim/; done
+for f in drone_project.usd people_static *.py *.sh *.html; do docker cp "$f" isim-isaac-sim-1:/isaac-sim/; done
 ```
 
-`people_static/` must sit next to `drone_project.usd`, or the 24 people disappear from the scene.
+`people_static/` must sit next to `drone_project.usd`, or the 24 people disappear from the scene. `*.html` includes `kinect_map.html`, which the handheld map page needs. The Iris drone is saved inside `drone_project.usd`, so nothing from PegasusSimulator has to be copied.
 
 Optional check that the viewer has the right IP (first command should print a file, second should print nothing):
 
@@ -163,7 +164,7 @@ claude mcp add --transport stdio isaac-sim -- ~/isaac-mcp-venv/bin/python ~/aeri
 ### Every session
 
 1. Finish steps 1 to 7 above, so Isaac Sim is running and the scene is open.
-2. The Python server extension (`isaacsim.code_editor.python_server`) now switches on automatically at startup. If step 3 shows nothing, turn it on in **Window > Extensions**.
+2. The Python server extension (`isaacsim.code_editor.python_server`) switches on automatically at startup once it has been set to **Autoload**. On a new instance it is not: turn it on in **Window > Extensions** and tick **Autoload** ([HANDOVER.md](HANDOVER.md), step 5). If step 3 shows nothing, check that first.
 3. Check it on the Brev terminal (should show a line on `127.0.0.1:8226`):
 
 ```
@@ -378,7 +379,7 @@ Kinect USB drops: the whole Kinect sometimes disconnects (cable / plug tugged wh
 | "No offer is received from remote" | Isaac Sim was still loading, or a stuck session | Close the tab, run `docker restart isim-isaac-sim-1` **once**, wait for a new "app ready", reconnect |
 | "Waiting for stream..." for several minutes | UDP 47998 blocked, or Isaac Sim still loading | Check the log (step 5), then try your phone's hotspot |
 | `nc -vz <IP> 49100` times out (Mac) | Network blocks the port | Use a different network or a phone hotspot, then redo step 2 |
-| Iris model missing in the scene | Container was recreated | Re-run the `docker cp` commands in step 4, Case B2 |
+| Drone or people missing in the scene | Container was recreated, or `people_static` was not copied | Re-run the `docker cp` commands in step 4, Case B2 |
 | `Cannot reach Isaac Sim at 127.0.0.1:8226` | Python server extension is off, the tunnel is closed, or Isaac Sim restarted | Redo steps 2 to 4 of section 10 |
 | `No module named 'mcp.server.fastmcp'` | mcp 2.x got installed | Run `pip install "mcp[cli]<2"` in the same Python |
 | `Permission denied (publickey)` on SSH | The Mac has no Brev key | Run `brev login`, then `brev refresh` |
