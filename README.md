@@ -2,6 +2,8 @@
 
 Isaac Sim 6.0 quadrotor (Iris) with a downward-facing RealSense D455. It detects the people below it and shows their distance live: a green box and a distance label on each person, over ROS 2. A web dashboard shows a minimap of the room with the drone, its camera view and the people it has found.
 
+> **New here? Start with [HANDOVER.md](HANDOVER.md)**: what works and what does not, costs, ports to keep closed, and how to rebuild everything on a fresh cloud GPU. Then [ARCHITECTURE.md](ARCHITECTURE.md) and [FUTURE_WORK.md](FUTURE_WORK.md). Day-to-day steps are in [RUNBOOK.md](RUNBOOK.md).
+
 ![Dashboard while hovering at 2.8 m](dashboard_screenshot.jpg)
 
 ![Live people detection from 2.7 m](people_detection_snapshot.png)
