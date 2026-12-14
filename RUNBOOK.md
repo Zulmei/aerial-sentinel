@@ -341,7 +341,7 @@ Quick checks without the detector (copy `kinect_measure.py` to the Nano first): 
 
 ### Live room map (Kinect -> Brev SLAM -> map)
 
-Walk a room holding the Kinect + Nano; Brev tracks the camera with cuVSLAM and the map page shows the path and a dot per person sighting. Design: `docs/superpowers/specs/2026-11-24-kinect-room-map-design.md`.
+Walk a room holding the Kinect + Nano; Brev tracks the camera with cuVSLAM and the map page shows the path and a dot per person sighting. Design: `docs/kinect-room-map-design.md`.
 
 1. **Brev** (map node, inside the Isaac container; Isaac Sim itself can stay stopped). Copy `kinect_link.py kinect_geometry.py kinect_map_state.py kinect_map_node.py kinect_map.html kinect_replay.py` to `/isaac-sim/` once, then:
    ```bash
