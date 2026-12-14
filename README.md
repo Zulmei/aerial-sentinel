@@ -165,3 +165,7 @@ First results (2026-11-12, 2.6 m high): a straight 6.3 m pass ended 26 cm off; a
 ## Credits
 
 Built by Zulmei Eshaqzaie, Bartosz Bryg and Luis Hernandez for ENGR 423: Drone Science Fundamentals, Fall 2026. Uses NVIDIA Isaac Sim, NVIDIA cuVSLAM, Ultralytics YOLOv8, torchvision Faster R-CNN and libfreenect.
+
+## License
+
+The code and docs in this repository are under the [MIT License](LICENSE). The third-party tools listed above, and the NVIDIA assets the scene loads, keep their own licenses.
