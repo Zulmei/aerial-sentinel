@@ -9,6 +9,17 @@ Aerial Sentinel was a team project for **ENGR 423: Drone Science Fundamentals** 
 
 **Status: finished (December 2026).** The project is no longer developed. A real drone, flight controller and serial link were designed but never built or flown.
 
+### Handheld unit
+
+<p>
+  <img src="docs/images/handheld_room_map.jpg" alt="Live room map after a real walk: the walked loop in blue, people placed as green dots, and the Nano's camera view detecting a seated person at 2.22 m" width="70%">
+  <img src="docs/images/handheld_kinect_mount.jpg" alt="The Kinect v1 on its tripod mount" width="27%">
+</p>
+
+*Left: the live map after a walk around a hallway. The blue line is the walked path, the green dots are where people were placed, and the camera view shows a detection at 2.22 m. The loop closed 4 times with no tracking loss. Right: the Kinect v1 on its mount.*
+
+### Simulated drone
+
 ![Dashboard while hovering at 2.8 m](dashboard_screenshot.jpg)
 
 ![Live people detection from 2.7 m](people_detection_snapshot.png)
