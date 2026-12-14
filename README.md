@@ -20,7 +20,9 @@ Aerial Sentinel was a team project for **ENGR 423: Drone Science Fundamentals** 
 
 ### Simulated drone
 
-![Dashboard while hovering at 2.8 m](dashboard_screenshot.jpg)
+![Dashboard after a full autopilot sweep: the route over the room, the visual SLAM path, the people it found, and the drone camera with distance labels](docs/images/sim_sweep_done.jpg)
+
+*The dashboard after a full autopilot sweep at 2.7 m, navigating on visual SLAM. The camera saw the whole floor and all 24 people. "Found so far" reads 28 because it is a simple count: a person whose detections land more than 0.35 m apart is counted again. Lasting person numbers that fix this were built on the `aerial-sentinel-v2` branch.*
 
 ![Live people detection from 2.7 m](people_detection_snapshot.png)
 
