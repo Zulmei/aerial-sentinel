@@ -128,10 +128,10 @@ Rebuilding creates a fresh, empty container, so you must copy the project files 
 
 ```
 cd ~/aerial-sentinel
-for f in drone_project.usd people_static *.py *.sh *.html; do docker cp "$f" isim-isaac-sim-1:/isaac-sim/; done
+for f in drone_project.usd *.py *.sh *.html; do docker cp "$f" isim-isaac-sim-1:/isaac-sim/; done
 ```
 
-The `people_static` folder must sit next to `drone_project.usd`, or the 24 people disappear from the scene. The Iris drone is saved inside `drone_project.usd`, so nothing from PegasusSimulator has to be copied.
+The 24 people load from NVIDIA's public asset server, so the instance needs internet access when the scene opens. The Iris drone is saved inside `drone_project.usd`, so nothing from PegasusSimulator has to be copied.
 
 **Optional check** that the viewer has the right IP. The first command should print a file name. The second should print nothing (replace `<OLD_IP>` with the previous IP):
 
@@ -362,7 +362,7 @@ You need the Brev CLI on your computer, signed in (Section 10's one-time setup, 
 | "No offer is received from remote" | Isaac Sim was still loading, or a stuck session | Close the tab. Run `docker restart isim-isaac-sim-1` **once**. Wait for a new "app ready" line. Reconnect |
 | "Waiting for stream..." for several minutes | Video port 47998 blocked, or Isaac Sim still loading | Check the log (Section 6), then try your phone's hotspot |
 | Viewer page loads, but the stream never connects after the instance restarted | The instance got a new IP | Section 5, Case B1 |
-| Drone or the 24 people missing in the scene | Container was recreated, or `people_static` was not copied | Re-run the `docker cp` commands in Section 5, Case B2 |
+| Drone or the 24 people missing in the scene | Container was recreated, or NVIDIA's asset server was unreachable | Re-run the `docker cp` commands in Section 5, Case B2 |
 | Dashboard page does not load | The 8230 tunnel is not running | Section 12 step 1 |
 | Dashboard says "no connection to the dashboard node" | The dashboard was not started | Run the start command in Section 7 again (with the simulation stopped) |
 | Scene is old or missing my changes | Someone else saved over it, or the container was rebuilt | Download the latest `drone_project.usd` from GitHub, upload it to the instance, and `docker cp` it in |
