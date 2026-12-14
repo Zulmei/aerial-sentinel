@@ -185,7 +185,7 @@ cd ~/aerial-sentinel
 bash nano_tunnel.sh <NANO_USER>@<NANO_IP> <INSTANCE_NAME> 8232
 ```
 
-- `nano_tunnel.sh` passes frames from the Nano to the cloud. **Give all three values:** the defaults point to old machines.
+- `nano_tunnel.sh` passes frames from the Nano to the cloud. The Nano and instance are required; the port defaults to 8231.
 - In the second window, run `ssh -F ~/.brev/ssh_config -o ControlMaster=no -N -L 8233:127.0.0.1:8233 <INSTANCE_NAME>`. It prints nothing, and brings the map page to `http://localhost:8233`.
 
 **3. Nano:** plug the Kinect into its 12 V adapter (green light on) and the Nano's USB, tape the cables, then:

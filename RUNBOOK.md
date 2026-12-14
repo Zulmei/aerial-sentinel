@@ -335,13 +335,13 @@ Copy `nano_kinect_people.py`, `nano_yolo.py` and `nano_run_kinect.sh` to `~/ji/d
 bash ~/ji/data/nano_run_kinect.sh          # on the Nano; restarts by itself, log: docker logs -f nano_kinect
 ```
 
-Watch from the Mac: `ssh -N -L 8240:127.0.0.1:8240 a@128.235.239.242`, then open http://localhost:8240 (colour with boxes and distances | depth). Options after the engine: `--min-score 0.35`, `--scale 1.026` (depth correction), `--quiet`.
+Watch from the Mac: `ssh -N -L 8240:127.0.0.1:8240 <NANO_USER>@<NANO_IP>`, then open http://localhost:8240 (colour with boxes and distances | depth). Options after the engine: `--min-score 0.35`, `--scale 1.026` (depth correction), `--quiet`.
 
 Quick checks without the detector (copy `kinect_measure.py` to the Nano first): `LD_LIBRARY_PATH=~/.local/lib python3 ~/kinect_measure.py LABEL` (depth at the image centre). If the Kinect is stuck (`Failed to fetch const shift`), stop the container, rerun, or replug the Kinect's USB.
 
 ### Live room map (Kinect -> Brev SLAM -> map)
 
-Walk a room holding the Kinect + Nano; Brev tracks the camera with cuVSLAM and the map page shows the path and a dot per person sighting. Design: `docs/superpowers/specs/2026-11-24-kinect-room-map-design.md`.
+Walk a room holding the Kinect + Nano; Brev tracks the camera with cuVSLAM and the map page shows the path and a dot per person sighting. Design: `docs/kinect-room-map-design.md`.
 
 1. **Brev** (map node, inside the Isaac container; Isaac Sim itself can stay stopped). Copy `kinect_link.py kinect_geometry.py kinect_map_state.py kinect_map_node.py kinect_map.html kinect_replay.py` to `/isaac-sim/` once, then:
    ```bash
@@ -349,10 +349,10 @@ Walk a room holding the Kinect + Nano; Brev tracks the camera with cuVSLAM and t
    ```
 2. **Mac**, two terminals: the frame relay Nano -> Mac -> Brev, and the map page:
    ```bash
-   bash nano_tunnel.sh a@128.235.239.242 zestful-amethyst-pike 8232
+   bash nano_tunnel.sh <NANO_USER>@<NANO_IP> <INSTANCE_NAME> 8232
    ```
    ```bash
-   ssh -F ~/.brev/ssh_config -o ControlMaster=no -N -L 8233:127.0.0.1:8233 zestful-amethyst-pike
+   ssh -F ~/.brev/ssh_config -o ControlMaster=no -N -L 8233:127.0.0.1:8233 <INSTANCE_NAME>
    ```
 3. **Nano** (copy `kinect_link.py` next to the detector once):
    ```bash

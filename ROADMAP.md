@@ -296,7 +296,7 @@ Gotcha: a Kinect whose stream is cut off (process killed) stays stuck ("Failed t
 
 ### Live room map (milestone 4, built 2026-11-24)
 
-Nano streams colour JPEG + corrected depth PNG + its people + the Kinect accelerometer (`--brev`, ~1-2 MB/s, detector 9-11 fps) through the Mac to `kinect_map_node.py` on Brev: cuVSLAM RGB-D with loop closure (~2 ms/frame), map levelled from the accelerometer, each person placed at camera pose + their 3D point, live page on port 8233, every walk recorded. Design + plan in `docs/superpowers/`.
+Nano streams colour JPEG + corrected depth PNG + its people + the Kinect accelerometer (`--brev`, ~1-2 MB/s, detector 9-11 fps) through the Mac to `kinect_map_node.py` on Brev: cuVSLAM RGB-D with loop closure (~2 ms/frame), map levelled from the accelerometer, each person placed at camera pose + their 3D point, live page on port 8233, every walk recorded. Design in `docs/kinect-room-map-design.md`.
 
 | Walk (one person carrying, slow) | Live result |
 |---|---|
