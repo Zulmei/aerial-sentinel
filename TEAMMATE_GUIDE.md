@@ -1,5 +1,7 @@
 # Aerial Sentinel: Teammate Guide (Working From Home)
 
+> **Note:** This guide was written for the team during the course and is kept for reference. Steps like "tell the group chat" were for coordinating a shared cloud instance. To run the project yourself, start with [HANDOVER.md](HANDOVER.md).
+
 This guide is for teammates who need to open and work on the Aerial Sentinel drone simulation from their own computer. You do **not** install Isaac Sim on your laptop. The simulation runs on a rented cloud GPU machine (a Brev instance), and you watch and control it through a web page in Chrome.
 
 Read the whole guide once before your first session. After that, the **Quick checklist** at the end is enough.
