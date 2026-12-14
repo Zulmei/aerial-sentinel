@@ -50,8 +50,7 @@ Branches: `main` is the finished project. `aerial-sentinel-v2` adds lasting pers
 
 | Path | What it is |
 |---|---|
-| `drone_project.usd` | The scene (text-format USD, ~9 MB). Iris drone at z = 0.1 m, D455 camera mounted under the body looking straight down, Simple Room, Rubik's cube, 24 static half-size people (~0.85 m tall, 10 different characters; three stand 0.8 m from the take-off spot, the rest are spread across the room), ROS 2 camera/clock graphs. Loads NVIDIA's public asset servers for the room, cube, camera and the people's textures. |
-| `people_static/` | The 10 character models as plain meshes, posed as before but with no skeleton or control rig (baked from NVIDIA's characters). The scene references them with relative paths, so keep this folder next to `drone_project.usd`. |
+| `drone_project.usd` | The scene (text-format USD, ~9 MB). Iris drone at z = 0.1 m, D455 camera mounted under the body looking straight down, Simple Room, Rubik's cube, 24 half-size people (~0.85 m tall, 10 different characters; three stand 0.8 m from the take-off spot, the rest are spread across the room), ROS 2 camera/clock graphs. Loads NVIDIA's public asset servers for the room, cube, camera and the 10 people characters. |
 | `start_people_detection.py` | One-line start for everything below: keyboard flight, people detection, the autopilot and the dashboard. |
 | `drone_keyboard_flight.py` | Keyboard flight controller for `/World/iris` (see below). |
 | `drone_autopilot.py` | Runs inside Isaac Sim: take off, land, hold, fly to a point and sweep the room, commanded from the dashboard over `/drone/goal`. |
@@ -67,7 +66,7 @@ Branches: `main` is the finished project. `aerial-sentinel-v2` adds lasting pers
 | `fix_stream_ip.sh` | Run on the cloud machine after its public IP changes: points the running web viewer and Isaac Sim's stream at the new IP without a rebuild (`--check` only shows the IPs). |
 | `isaac_mcp.py` | Small MCP server that forwards Python to a running Isaac Sim (`127.0.0.1:8226`). |
 
-The scripts expect to live in `/isaac-sim/` inside the Isaac Sim container, with `drone_project.usd` and `people_static/` next to them.
+The scripts expect to live in `/isaac-sim/` inside the Isaac Sim container, with `drone_project.usd` next to them.
 
 ### Handheld unit (Kinect v1 + Jetson Nano)
 
@@ -157,7 +156,7 @@ First results (2026-11-12, 2.6 m high): a straight 6.3 m pass ended 26 cm off; a
 - All four D455 cameras use exposure f/5, 1/50 s, responsivity 1.10; at 1/1/1 they render pure white.
 - In Isaac Sim 6.0 the graph's built-in `/rgb` publisher sends all-black images (its RGBA-to-RGB conversion step outputs zeros; depth is unaffected). `ros_rgb_publisher.py` disables it and publishes the colour image itself.
 - Playback runs at about 12 fps with everything running (each frame advances the simulation 1/60 s, so it moves at about 1/5 of real time). The detector is the biggest single cost while flying over people, because it shares the GPU with Isaac Sim; it runs on every 3rd frame for that reason. Measurements are in `ROADMAP.md`.
-- The people were turned into plain meshes (no skeleton) on 2026-11-06. They look the same and can still be moved by changing their position, but they cannot play walking animations.
+- The people are NVIDIA's Isaac Sim characters, loaded from NVIDIA's asset server rather than copied into this repo. During the project they were baked into plain meshes (no skeleton) to test whether that sped up the sim; it did not (see ROADMAP), so the public scene uses the originals.
 - If the web viewer stream stops connecting after the cloud machine restarts, its public IP has probably changed: Isaac Sim's livestream `publicIp` and the web viewer were set up with the old one. `bash fix_stream_ip.sh` on the cloud machine fixes it in place (see `RUNBOOK.md` step 4).
 - Known issue: both viewports flash black while the simulation is playing. Cause not found.
 - Keep backups of the scene. A binary `.usd` saved earlier became corrupted; this one is plain text so it can be diffed and repaired.

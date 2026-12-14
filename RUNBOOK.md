@@ -57,10 +57,10 @@ Then copy the project files back in, because a recreated container starts empty.
 
 ```
 cd ~/aerial-sentinel
-for f in drone_project.usd people_static *.py *.sh *.html; do docker cp "$f" isim-isaac-sim-1:/isaac-sim/; done
+for f in drone_project.usd *.py *.sh *.html; do docker cp "$f" isim-isaac-sim-1:/isaac-sim/; done
 ```
 
-`people_static/` must sit next to `drone_project.usd`, or the 24 people disappear from the scene. `*.html` includes `kinect_map.html`, which the handheld map page needs. The Iris drone is saved inside `drone_project.usd`, so nothing from PegasusSimulator has to be copied.
+The 24 people load from NVIDIA's public asset server, so the instance needs internet access when the scene opens. `*.html` includes `kinect_map.html`, which the handheld map page needs. The Iris drone is saved inside `drone_project.usd`, so nothing from PegasusSimulator has to be copied.
 
 Optional check that the viewer has the right IP (first command should print a file, second should print nothing):
 
@@ -370,7 +370,7 @@ Kinect USB drops: the whole Kinect sometimes disconnects (cable / plug tugged wh
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | Viewer page loads, but the stream never connects after a restart | The instance got a new public IP | Step 4, Case B1 |
-| The 24 people are missing from the scene | `people_static/` was not copied next to `drone_project.usd` | Step 4, Case B2 copy commands |
+| The 24 people are missing from the scene | NVIDIA's asset server could not be reached when the scene opened | Check the instance's internet access, then reopen `drone_project.usd` |
 | Dashboard page does not load | The 8230 tunnel is not running | Section 11 step 1 |
 | Dashboard says "no connection to the dashboard node" | Dashboard process not started or crashed | Rerun the start script (step 7); check `/isaac-sim/dashboard.log` |
 | Dashboard shows nothing moving | Simulation not playing | Press Play and fly up |
@@ -379,7 +379,7 @@ Kinect USB drops: the whole Kinect sometimes disconnects (cable / plug tugged wh
 | "No offer is received from remote" | Isaac Sim was still loading, or a stuck session | Close the tab, run `docker restart isim-isaac-sim-1` **once**, wait for a new "app ready", reconnect |
 | "Waiting for stream..." for several minutes | UDP 47998 blocked, or Isaac Sim still loading | Check the log (step 5), then try your phone's hotspot |
 | `nc -vz <IP> 49100` times out (Mac) | Network blocks the port | Use a different network or a phone hotspot, then redo step 2 |
-| Drone or people missing in the scene | Container was recreated, or `people_static` was not copied | Re-run the `docker cp` commands in step 4, Case B2 |
+| Drone or people missing in the scene | Container was recreated | Re-run the `docker cp` commands in step 4, Case B2 |
 | `Cannot reach Isaac Sim at 127.0.0.1:8226` | Python server extension is off, the tunnel is closed, or Isaac Sim restarted | Redo steps 2 to 4 of section 10 |
 | `No module named 'mcp.server.fastmcp'` | mcp 2.x got installed | Run `pip install "mcp[cli]<2"` in the same Python |
 | `Permission denied (publickey)` on SSH | The Mac has no Brev key | Run `brev login`, then `brev refresh` |
@@ -390,7 +390,7 @@ Kinect USB drops: the whole Kinect sometimes disconnects (cable / plug tugged wh
 
 - Instance: Brev, 1x L40S 48 GB, Ubuntu 22.04, Isaac Sim 6.0.0 container.
 - Ports: 8210 (web viewer), 49100 (signaling), 47998 (video). Ports 8226 (Python server) and 8230 (dashboard) are localhost only, reached through SSH tunnels, and never exposed.
-- Saved scene: `/isaac-sim/drone_project.usd` (inside the container) and `~/drone_project.usd` (on the instance disk). It needs `/isaac-sim/people_static/` next to it.
+- Saved scene: `/isaac-sim/drone_project.usd` (inside the container) and `~/drone_project.usd` (on the instance disk). The people load from NVIDIA's asset server.
 - Start everything: `exec(open("/isaac-sim/start_people_detection.py").read())` in the Script Editor, with the simulation stopped.
 - Test the 49100 port from a Mac: `nc -vz <PUBLIC_IP> 49100`.
 - Do not put access tokens or keys in this repo.

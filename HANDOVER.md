@@ -102,13 +102,13 @@ Set both variables every time you run `docker compose up`. Other values recreate
 cd ~
 git clone <REPO_URL> ~/aerial-sentinel
 cd ~/aerial-sentinel
-for f in drone_project.usd people_static *.py *.sh *.html; do docker cp "$f" isim-isaac-sim-1:/isaac-sim/; done
-docker exec isim-isaac-sim-1 ls /isaac-sim/people_static /isaac-sim/kinect_map.html
+for f in drone_project.usd *.py *.sh *.html; do docker cp "$f" isim-isaac-sim-1:/isaac-sim/; done
+docker exec isim-isaac-sim-1 ls /isaac-sim/drone_project.usd /isaac-sim/kinect_map.html
 ```
 
 - `git clone` downloads `main`. For the person numbers, run `git switch aerial-sentinel-v2` before copying.
 - The `for` line copies the scene, people, scripts and web pages. **The old docs left out `kinect_map.html`**, and the map page does not load without it.
-- `ls` checks that the files arrived. Without `people_static` next to the scene, the 24 people are missing.
+- `ls` checks that the files arrived. The 24 people load from NVIDIA's public asset server, so the instance needs internet access when the scene opens.
 
 The old docs also copy an Iris model from PegasusSimulator. That is not needed; the drone is in the scene file.
 
