@@ -9,7 +9,20 @@ Aerial Sentinel was a team project for **ENGR 423: Drone Science Fundamentals** 
 
 **Status: finished (December 2026).** The project is no longer developed. A real drone, flight controller and serial link were designed but never built or flown.
 
-![Dashboard while hovering at 2.8 m](dashboard_screenshot.jpg)
+### Handheld unit
+
+<p>
+  <img src="docs/images/handheld_room_map.jpg" alt="Live room map after a real walk: the walked loop in blue, people placed as green dots, and the Nano's camera view detecting a seated person at 2.22 m" width="66%">
+  <img src="docs/images/handheld_setup.jpg" alt="The test setup in the hallway: the Kinect v1 on a tripod, and the cart carrying the electronics and cables" width="31%">
+</p>
+
+*Left: the live map after a walk around a hallway. The blue line is the walked path, the green dots are where people were placed, and the camera view shows a detection at 2.22 m. The loop closed 4 times with no tracking loss. Right: the setup in the same hallway, with the Kinect v1 on a tripod and the electronics on the cart.*
+
+### Simulated drone
+
+![Dashboard after a full autopilot sweep: the route over the room, the visual SLAM path, the people it found, and the drone camera with distance labels](docs/images/sim_sweep_done.jpg)
+
+*The dashboard after a full autopilot sweep at 2.7 m, navigating on visual SLAM. The camera saw the whole floor and all 24 people. "Found so far" reads 28 because it is a simple count: a person whose detections land more than 0.35 m apart is counted again. Lasting person numbers that fix this were built on the `aerial-sentinel-v2` branch.*
 
 ![Live people detection from 2.7 m](people_detection_snapshot.png)
 
