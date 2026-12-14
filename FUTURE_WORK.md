@@ -44,7 +44,7 @@ Log odometry and SLAM positions separately, and follow the privacy rules.
 ## 5. Metric depth from one camera
 
 The designed drone carries an ordinary camera without a depth sensor. One camera cannot see absolute scale by itself, which is the hard part.
-Start with `EVAL.md` on `aerial-sentinel-v2-mono`, and the separate repo `mono-metric-slam`, which needs its own access. Calibrate the Kinect first.
+Start with `EVAL.md` on `aerial-sentinel-v2-mono`. Calibrate the Kinect first.
 **Done when** the distance error against the Kinect is known for at least three walks, including bad cases.
 
 ## 6. Learned flight controller
